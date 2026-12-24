@@ -1,8 +1,8 @@
 # Fiscally — Project Progress
 
 ## Current Status
-- **Stage**: Stage 1 — Frontend Development (Checkpoint E Complete)
-- **State**: Awaiting approval before proceeding to Checkpoint F / Stage 2
+- **Stage**: Stage 2 — Complete (Checkpoints A–F Verified)
+- **State**: Awaiting explicit approval before beginning Stage 3 (Data Ingestion & ETL)
 
 ## Completed
 - [x] Git repository initialized on `main` and linked to `https://github.com/Ayush81z/Personal-Finance-Assistant.git`.

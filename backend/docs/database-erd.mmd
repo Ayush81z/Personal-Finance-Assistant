@@ -1,0 +1,36 @@
+erDiagram
+    users ||--o| user_preferences : has
+    users ||--o{ financial_accounts : owns
+    users ||--o{ transactions : owns
+    users ||--o{ income_sources : declares
+    users ||--o{ recurring_commitments : schedules
+    users ||--o{ assets : owns
+    users ||--o{ liabilities : owes
+    users ||--o{ financial_goals : sets
+    users ||--o{ documents : uploads
+    users ||--o{ data_sources : connects
+    users ||--o{ import_batches : runs
+    users ||--o{ financial_snapshots : records
+    users ||--o{ tax_assessments : has
+    users ||--o{ tax_reserves : targets
+    users ||--o{ forecast_runs : runs
+    users ||--o{ financial_scenarios : models
+    users ||--o{ action_plans : approves
+    users ||--o{ ai_conversations : holds
+    users ||--o{ financial_reports : generates
+    users ||--o{ generated_content : drafts
+
+    financial_accounts ||--o{ account_balance_snapshots : snapshots
+    financial_accounts ||--o{ transactions : holds
+    transaction_categories ||--o{ transactions : classifies
+    assets ||--o{ asset_valuations : valued_by
+    liabilities ||--o{ liability_balance_snapshots : snapshots
+    financial_goals ||--o{ goal_allocations : funded_by
+    data_sources ||--o{ import_batches : ingests
+    import_batches ||--o{ import_records : parses
+    tax_reserves ||--o{ tax_reserve_allocations : funded_by
+    forecast_runs ||--o{ forecast_values : predicts
+    financial_scenarios ||--o{ scenario_strategies : compares
+    action_plans ||--o{ action_tasks : contains
+    action_tasks ||--o{ action_evidence : verified_by
+    ai_conversations ||--o{ ai_messages : contains
