@@ -1,8 +1,8 @@
 # Fiscally — Project Progress
 
 ## Current Status
-- **Stage**: Stage 1 — Frontend Development (Checkpoint A Complete)
-- **State**: Awaiting design feedback on Checkpoint A before proceeding to Checkpoint B
+- **Stage**: Stage 1 — Frontend Development (Checkpoint E Complete)
+- **State**: Awaiting approval before proceeding to Checkpoint F / Stage 2
 
 ## Completed
 - [x] Git repository initialized on `main` and linked to `https://github.com/Ayush81z/Personal-Finance-Assistant.git`.
@@ -13,6 +13,10 @@
   - Typed financial models (`src/types/financial.ts`), coherent Indian FY synthetic profile (`src/mocks/financialProfile.ts`), and `financialService` abstraction (`src/services/financialService.ts`).
   - Shared component library (`src/components/shared/`, `src/components/ui/`).
   - Responsive collapsible `AppShell` (`240px` <-> `64px` + mobile drawer) and `OverviewPage` (`/overview`).
+- [x] **Stage 1 — Checkpoint B**:
+  - `TransactionsPage` (`/transactions`) + `TransactionDetailsDrawer` with multi-criteria filtering, sorting, pagination, bulk category updates, internal-transfer exclusion, and simulated ML classification inspection.
+  - `IncomeExpensesPage` (`/income-expenses`) with income/expenditure breakdowns, trends, recurring commitments, and clearly labelled simulated clustering insights.
+  - `FinancialTwinPage` (`/financial-twin`) with balance sheet, accounts, goals, recurring commitments, provenance timeline, historical snapshots, and record inspection drawer.
 
 ## Upcoming Stages (Pending Explicit Request)
 - [ ] Frontend application setup & UI implementation (awaiting user's complete frontend requirements)

@@ -178,7 +178,7 @@ export function AppShell({
       <aside
         aria-label="Sidebar navigation"
         className={cn(
-          'fixed inset-y-0 left-0 z-30 hidden border-r border-border bg-surface transition-[width] duration-150 lg:block',
+          'fixed inset-y-0 left-0 z-30 hidden border-r border-border bg-surface transition-[width] duration-150 print:hidden lg:block',
           collapsed ? 'w-[64px]' : 'w-[240px]',
         )}
       >
@@ -214,7 +214,7 @@ export function AppShell({
         )}
       >
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4 print:hidden sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"

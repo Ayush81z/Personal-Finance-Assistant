@@ -1,21 +1,32 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Upload } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  ChevronRight,
+  FileUp,
+  Plus,
+  Wallet,
+} from 'lucide-react';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { Dialog } from '@/components/shared/Dialog';
-import { FileUpload } from '@/components/shared/DocumentAndCalc';
 import { FinancialMetricCard } from '@/components/shared/FinancialMetricCard';
 import { FinancialStatusIndicator } from '@/components/shared/FinancialStatusIndicator';
 import { FinancialValue } from '@/components/shared/FinancialValue';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PeriodSelector, type PeriodOption } from '@/components/shared/PeriodSelector';
-import { useToast } from '@/components/shared/Toast';
 import { Button } from '@/components/ui/Button';
+import { useFinancialStore } from '@/context/FinancialStoreContext';
+import { CommitmentFormDrawer } from '@/features/data-collection/CommitmentFormDrawer';
+import { FinancialDocumentUploadDrawer } from '@/features/data-collection/FinancialDocumentUploadDrawer';
+import { TransactionFormDrawer } from '@/features/data-collection/TransactionFormDrawer';
+import { TwinRecordFormDrawer } from '@/features/data-collection/TwinRecordFormDrawer';
 import { IncomeExpenseChart } from '@/features/overview/IncomeExpenseChart';
 import { formatShortDate } from '@/lib/currency';
 import { cn } from '@/lib/utils';
-import { financialService } from '@/services/financialService';
-import type { FinancialYearId, OverviewPeriod, Transaction } from '@/types/financial';
+import type { OverviewPeriod, Transaction } from '@/types/financial';
 
 const PERIOD_OPTIONS: PeriodOption<OverviewPeriod>[] = [
   { value: 'monthly', label: 'Monthly' },
@@ -23,25 +34,30 @@ const PERIOD_OPTIONS: PeriodOption<OverviewPeriod>[] = [
   { value: 'fy', label: 'Financial Year' },
 ];
 
-interface OverviewPageProps {
-  financialYear: FinancialYearId;
-}
+export function OverviewPage() {
+  const {
+    user,
+    financialYear,
+    snapshots,
+    priorities,
+    incomeSources,
+    transactions,
+    getOverviewSummary,
+  } = useFinancialStore();
 
-export function OverviewPage({ financialYear }: OverviewPageProps) {
   const [period, setPeriod] = useState<OverviewPeriod>('monthly');
-  const [importOpen, setImportOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const { pushToast } = useToast();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [txnOpen, setTxnOpen] = useState(false);
+  const [assetOpen, setAssetOpen] = useState(false);
+  const [commitmentOpen, setCommitmentOpen] = useState(false);
 
-  const user = financialService.getCurrentUser();
-  const summary = useMemo(
-    () => financialService.getOverviewSummary(period, financialYear),
-    [period, financialYear],
+  const summary = useMemo(() => getOverviewSummary(period), [getOverviewSummary, period]);
+  const recentTransactions = useMemo(() => transactions.slice(0, 6), [transactions]);
+  const activeIncomeSources = useMemo(
+    () => incomeSources.filter((s) => s.active),
+    [incomeSources],
   );
-  const snapshots = useMemo(() => financialService.getSnapshots(financialYear), [financialYear]);
-  const priorities = financialService.getPriorities();
-  const incomeSources = financialService.getIncomeSources();
-  const recentTransactions = financialService.getRecentTransactions(6);
 
   const taxReserveProgress = Math.min(
     100,
@@ -108,7 +124,7 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
         description={`Command centre for ${summary.periodLabel} · ${user.jurisdiction} (${financialYear})`}
         meta={
           <>
-            <span>Last financial data update: 23 Dec 2026, 2:15 PM IST</span>
+            <span>{summary.periodCoverageNote}</span>
             <span aria-hidden="true">·</span>
             <FinancialStatusIndicator label="Synthetic Sandbox" tone="neutral" />
           </>
@@ -121,9 +137,9 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
               onChange={setPeriod}
               ariaLabel="Overview reporting period"
             />
-            <Button variant="primary" size="md" onClick={() => setImportOpen(true)}>
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              Import financial data
+            <Button variant="primary" size="md" onClick={() => setMenuOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add financial data
             </Button>
           </>
         }
@@ -203,14 +219,13 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
 
       {/* Secondary Structured Row */}
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Income Source Breakdown */}
         <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-text-primary">Income Source Breakdown</h2>
             <span className="text-xs text-text-secondary">FY YTD</span>
           </div>
           <ul className="mt-4 space-y-3.5">
-            {incomeSources.map((source) => (
+            {activeIncomeSources.map((source) => (
               <li key={source.id}>
                 <div className="flex items-baseline justify-between text-xs">
                   <span className="font-medium text-text-primary">{source.name}</span>
@@ -229,7 +244,6 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
           </ul>
         </section>
 
-        {/* Tax Reserve Progress */}
         <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-text-primary">Tax Reserve Progress</h2>
@@ -273,7 +287,6 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
           </div>
         </section>
 
-        {/* Financial Data Completeness */}
         <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-text-primary">Data Completeness</h2>
@@ -320,7 +333,7 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
           <div>
             <h2 className="text-base font-semibold text-text-primary">Recent Transactions</h2>
             <p className="text-xs text-text-secondary">
-              Latest observed entries across connected accounts
+              Latest entries across connected accounts and manual declarations
             </p>
           </div>
           <Link
@@ -340,50 +353,79 @@ export function OverviewPage({ financialYear }: OverviewPageProps) {
         />
       </section>
 
-      {/* Import Financial Data Dialog */}
+      {/* Unified Add Financial Data Selection Dialog */}
       <Dialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        title="Import financial data"
-        description="Preview a CSV or statement locally. Full PySpark/Airflow ingestion will be connected in later stages."
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        title="Add financial data"
+        description="Choose what you would like to add to your financial profile."
       >
-        <div className="space-y-4">
-          <FileUpload
-            label={selectedFile ? selectedFile.name : 'Choose a bank statement CSV or PDF'}
-            onFileSelect={setSelectedFile}
-          />
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Link
-              to="/data-sources"
-              onClick={() => setImportOpen(false)}
-              className="text-xs font-medium text-accent hover:text-accent-hover"
-            >
-              Open full Data Sources workflow
-            </Link>
-            <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setImportOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!selectedFile}
+        <div className="divide-y divide-border rounded-lg border border-border">
+          {[
+            {
+              title: 'Upload financial documents',
+              subtitle: 'Bank statements, payslips, investment and loan statements',
+              icon: FileUp,
+              onSelect: () => setUploadOpen(true),
+            },
+            {
+              title: 'Record a transaction',
+              subtitle: 'Manually record income or expenditure',
+              icon: ArrowLeftRight,
+              onSelect: () => setTxnOpen(true),
+            },
+            {
+              title: 'Declare an asset or liability',
+              subtitle: 'Property, gold, investments, loans and debts',
+              icon: Wallet,
+              onSelect: () => setAssetOpen(true),
+            },
+            {
+              title: 'Add recurring income or commitment',
+              subtitle: 'Salary, rent, EMIs and subscriptions',
+              icon: CalendarClock,
+              onSelect: () => setCommitmentOpen(true),
+            },
+          ].map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.title}
+                type="button"
                 onClick={() => {
-                  pushToast({
-                    title: 'Local preview staged',
-                    description: `${selectedFile?.name} ready for simulated ingestion.`,
-                    tone: 'positive',
-                  });
-                  setSelectedFile(null);
-                  setImportOpen(false);
+                  setMenuOpen(false);
+                  opt.onSelect();
                 }}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-subtle"
               >
-                Stage preview
-              </Button>
-            </div>
-          </div>
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-bg text-accent">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-text-primary">{opt.title}</p>
+                    <p className="text-xs text-text-secondary">{opt.subtitle}</p>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>
       </Dialog>
+
+      <FinancialDocumentUploadDrawer
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        entryPoint="overview"
+      />
+      <TransactionFormDrawer open={txnOpen} onOpenChange={setTxnOpen} />
+      <TwinRecordFormDrawer
+        open={assetOpen}
+        onOpenChange={setAssetOpen}
+        recordKind="asset"
+      />
+      <CommitmentFormDrawer open={commitmentOpen} onOpenChange={setCommitmentOpen} />
     </div>
   );
 }
