@@ -1,7 +1,6 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from app.core.config import Settings
 from app.core.exceptions import InvalidRequestError, ResourceNotFoundError
 from app.core.pagination import PaginatedResponse, PaginationParams
 from app.modules.documents.models import (
@@ -238,37 +237,6 @@ class DocumentsService:
         batch = self._repo.get_import_batch(user_id, import_id)
         if batch is None:
             raise ResourceNotFoundError("Import batch not found.")
-        return ImportBatchResponse.model_validate(batch)
-
-    def dispatch_import(
-        self, user_id: UUID, import_id: UUID, settings: Settings | None = None
-    ) -> ImportBatchResponse:
-        from app.core.config import get_settings
-        from app.core.exceptions import InvalidRequestError
-        from app.infrastructure.airflow import AirflowClient, AirflowClientError
-
-        batch = self._repo.get_import_batch(user_id, import_id)
-        if batch is None:
-            raise ResourceNotFoundError("Import batch not found.")
-        if batch.document_id is None:
-            raise InvalidRequestError("Import batch has no associated document to dispatch.")
-        if batch.processing_status in ("extracting", "transforming", "importing", "completed"):
-            raise InvalidRequestError(
-                f"Import batch cannot be dispatched from status '{batch.processing_status}'."
-            )
-
-        active_settings = settings or get_settings()
-        try:
-            dag_run_id = AirflowClient(active_settings).trigger_ingestion_dag(batch.id)
-        except AirflowClientError as exc:
-            batch.dispatch_status = "dispatch_failed"
-            self._session.flush()
-            raise InvalidRequestError(f"Airflow is unavailable: {exc}") from exc
-
-        batch.airflow_dag_run_id = dag_run_id
-        batch.dispatch_status = "dispatched"
-        batch.processing_status = "queued"
-        self._session.flush()
         return ImportBatchResponse.model_validate(batch)
 
     def list_import_records(

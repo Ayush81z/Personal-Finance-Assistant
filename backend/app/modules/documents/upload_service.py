@@ -207,26 +207,6 @@ class DocumentUploadService:
                     )
                 raise
 
-            if self._settings.airflow_enabled:
-                from app.infrastructure.airflow import AirflowClient
-
-                # Commit Document & ImportBatch before triggering Airflow so worker containers can read them.
-                self._session.commit()
-                try:
-                    dag_run_id = AirflowClient(self._settings).trigger_ingestion_dag(batch.id)
-                    batch.airflow_dag_run_id = dag_run_id
-                    batch.dispatch_status = "dispatched"
-                    batch.processing_status = "queued"
-                    self._session.commit()
-                except Exception as exc:
-                    batch.dispatch_status = "dispatch_failed"
-                    self._session.commit()
-                    logger.warning(
-                        "Airflow dispatch failed for batch_id=%s; preserved pending batch: %s",
-                        batch.id,
-                        exc,
-                    )
-
             logger.info(
                 "Document ingested document_id=%s batch_id=%s size=%s status=%s",
                 doc.id,

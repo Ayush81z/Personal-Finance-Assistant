@@ -22,6 +22,10 @@ class OCRExtractor:
         self._settings = settings
         if settings.tesseract_cmd:
             pytesseract.pytesseract.tesseract_cmd = settings.tesseract_cmd
+        elif shutil.which("tesseract") is None:
+            default_win_cmd = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+            if default_win_cmd.is_file():
+                pytesseract.pytesseract.tesseract_cmd = str(default_win_cmd)
 
     def ensure_available(self) -> None:
         if not self._settings.ocr_enabled:

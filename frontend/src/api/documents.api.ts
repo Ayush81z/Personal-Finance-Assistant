@@ -7,7 +7,10 @@ import type {
   DocumentStatusResponse,
   DocumentUpdateRequest,
   DocumentUploadResponse,
+  MonthlyAnalyticsResponse,
   PaginatedResponse,
+  SimpleImportConfirmResponse,
+  SimpleImportPreviewResponse,
 } from '@/api/types';
 
 export const documentsApi = {
@@ -121,6 +124,33 @@ export const documentsApi = {
   removeLink(documentId: string, recordType: BackendRecordLinkType, recordId: string) {
     return apiRequest<void>(`/documents/${documentId}/links/${recordType}/${recordId}`, {
       method: 'DELETE',
+    });
+  },
+
+  previewImport(documentId: string, accountId?: string) {
+    return apiRequest<SimpleImportPreviewResponse>(`/documents/${documentId}/preview-import`, {
+      method: 'POST',
+      params: accountId ? { account_id: accountId } : undefined,
+      timeoutMs: 60000,
+    });
+  },
+
+  confirmImport(documentId: string, accountId?: string) {
+    return apiRequest<SimpleImportConfirmResponse>(`/documents/${documentId}/confirm-import`, {
+      method: 'POST',
+      params: accountId ? { account_id: accountId } : undefined,
+      timeoutMs: 60000,
+    });
+  },
+
+  listMonthlyAnalytics(signal?: AbortSignal) {
+    return apiRequest<MonthlyAnalyticsResponse[]>('/analytics/monthly', { signal });
+  },
+
+  refreshMonthlyAnalytics() {
+    return apiRequest<MonthlyAnalyticsResponse[]>('/analytics/refresh', {
+      method: 'POST',
+      timeoutMs: 60000,
     });
   },
 };

@@ -21,6 +21,11 @@ from app.modules.documents.schemas import (
     ImportRecordResponse,
 )
 from app.modules.documents.service import DocumentsService
+from app.modules.documents.simple_import import (
+    SimpleImportConfirmResponse,
+    SimpleImportPreviewResponse,
+    SimpleImportService,
+)
 from app.modules.documents.upload_service import DocumentUploadService, get_storage_provider
 from app.modules.finance.repository import FinanceRepository
 from app.modules.twin.repository import TwinRepository
@@ -122,6 +127,40 @@ def get_document_status(
     upload_service: Annotated[DocumentUploadService, Depends(_get_upload_service)],
 ) -> DocumentStatusResponse:
     return upload_service.get_document_status(current_user.id, document_id)
+
+
+@router.post(
+    "/documents/{document_id}/preview-import",
+    response_model=SimpleImportPreviewResponse,
+)
+def preview_document_import(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[StorageProvider, Depends(_get_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    account_id: UUID | None = None,
+) -> SimpleImportPreviewResponse:
+    return SimpleImportService(db, storage, settings).preview_import(
+        current_user.id, document_id, account_id=account_id
+    )
+
+
+@router.post(
+    "/documents/{document_id}/confirm-import",
+    response_model=SimpleImportConfirmResponse,
+)
+def confirm_document_import(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[StorageProvider, Depends(_get_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    account_id: UUID | None = None,
+) -> SimpleImportConfirmResponse:
+    return SimpleImportService(db, storage, settings).confirm_import(
+        current_user.id, document_id, account_id=account_id
+    )
 
 
 @router.get("/documents/{document_id}/download")
@@ -276,16 +315,6 @@ def get_import(
     service: Annotated[DocumentsService, Depends(_get_service)],
 ) -> ImportBatchResponse:
     return service.get_import(current_user.id, import_id)
-
-
-@router.post("/imports/{import_id}/dispatch", response_model=ImportBatchResponse)
-def dispatch_import(
-    import_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-    service: Annotated[DocumentsService, Depends(_get_service)],
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> ImportBatchResponse:
-    return service.dispatch_import(current_user.id, import_id, settings=settings)
 
 
 @router.get("/imports/{import_id}/records", response_model=PaginatedResponse[ImportRecordResponse])

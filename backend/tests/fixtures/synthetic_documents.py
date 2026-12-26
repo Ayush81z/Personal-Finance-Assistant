@@ -176,4 +176,11 @@ def build_tax_pdf_bytes() -> bytes:
 
 
 def build_minimal_png_bytes() -> bytes:
-    return b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    buf = io.BytesIO()
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (600, 120), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.text((16, 24), "2026-12-10 SALARY CREDIT CR 50000.00", fill="black")
+    img.save(buf, format="PNG")
+    return buf.getvalue()

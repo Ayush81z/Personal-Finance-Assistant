@@ -1,4 +1,0 @@
-.env
-logs/
-*.log
-simple_auth_passwords.json

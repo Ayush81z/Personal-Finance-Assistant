@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 import tempfile
@@ -177,8 +176,6 @@ class ExtractionService:
                 batch.processing_status = next_doc_status
 
             self._session.flush()
-            if batch is not None:
-                self._write_bronze_artifact(batch.id, run, record_rows)
             logger.info(
                 "Extraction finished document_id=%s run_id=%s status=%s records=%s duration_ms=%s",
                 doc.id,
@@ -210,41 +207,6 @@ class ExtractionService:
             raise ExtractionError(f"Document extraction failed ({type(exc).__name__}).") from exc
         finally:
             tmp_path.unlink(missing_ok=True)
-
-    def _write_bronze_artifact(
-        self, batch_id: UUID, run: ExtractionRun, record_rows: list[ExtractedRecord]
-    ) -> None:
-        artifact_dir = Path(self._settings.etl_artifacts_root) / str(batch_id)
-        artifact_dir.mkdir(parents=True, exist_ok=True)
-        bronze_payload = {
-            "import_batch_id": str(batch_id),
-            "extraction_run_id": str(run.id),
-            "document_id": str(run.document_id),
-            "document_category": run.document_category,
-            "file_format": run.file_format,
-            "extraction_method": run.extraction_method,
-            "extraction_status": run.extraction_status,
-            "total_records": len(record_rows),
-            "records": [
-                {
-                    "sequence_number": row.sequence_number,
-                    "record_type": row.record_type,
-                    "source_page": row.source_page,
-                    "source_row": row.source_row,
-                    "source_sheet": row.source_sheet,
-                    "raw_values": row.raw_values,
-                    "candidate_values": row.candidate_values,
-                    "missing_fields": row.missing_fields,
-                    "warnings": row.warnings,
-                    "review_required": row.review_required,
-                }
-                for row in record_rows
-            ],
-        }
-        (artifact_dir / "bronze_extracted.json").write_text(
-            json.dumps(bronze_payload, indent=2, default=str),
-            encoding="utf-8",
-        )
 
     def _mark_run_failed(
         self,

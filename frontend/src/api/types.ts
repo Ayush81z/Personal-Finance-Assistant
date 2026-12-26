@@ -555,168 +555,54 @@ export interface DocumentStatusResponse {
   uploaded_at: string;
 }
 
-export interface ReconciliationMatchHint {
-  transaction_id: string;
-  match_type: string;
-  confidence: string;
+export interface SimplePreviewRecord {
+  sequence_number: number;
+  transaction_date: string | null;
   description: string;
-  transaction_date: string;
-  amount: string;
-  direction: string;
-  account_id: string;
-}
-
-export interface ImportRecordReviewItem {
-  id: string;
-  import_id: string;
-  source_row_number: number;
-  raw_payload: Record<string, unknown>;
-  transformed_payload: Record<string, unknown> | null;
-  user_corrections: Record<string, unknown> | null;
-  effective_payload: Record<string, unknown>;
-  record_fingerprint: string;
-  validation_status: 'accepted' | 'duplicate' | 'rejected' | 'review_required';
-  validation_errors: { codes?: string[] } | null;
-  matched_transaction_id: string | null;
-  assigned_account_id: string | null;
-  assigned_category_id: string | null;
-  review_decision: 'pending' | 'approved' | 'excluded' | 'matched_existing' | 'loaded' | 'reversed';
-  duplicate_resolution: 'keep_separate' | 'link_existing' | 'skip_duplicate' | 'merge_transfer' | null;
-  loaded_record_type: string | null;
-  loaded_record_id: string | null;
-  review_notes: string | null;
-  reconciliation_matches: ReconciliationMatchHint[];
-}
-
-export interface ImportBatchReviewDetail {
-  id: string;
-  user_id: string;
-  document_id: string | null;
-  document_type: string | null;
-  original_filename: string | null;
-  processing_status: string;
-  review_version: number;
-  total_records: number;
-  accepted_records: number;
-  duplicate_records: number;
-  rejected_records: number;
-  review_required_records: number;
-  reconciliation_status: string;
-  reconciliation_results: Record<string, unknown>;
-  approved_at: string | null;
-  reversed_at: string | null;
-  records: ImportRecordReviewItem[];
-}
-
-export interface ImportPreviewItem {
-  import_record_id: string;
-  source_row_number: number;
-  action: string;
-  target_type: string;
-  description: string | null;
   amount: string | null;
   direction: string | null;
+  transaction_type: string;
+  status: 'valid' | 'duplicate' | 'invalid';
+  skip_reason: string | null;
+}
+
+export interface SimpleImportPreviewResponse {
+  document_id: string;
+  import_batch_id: string | null;
+  original_filename: string;
+  document_category: string;
   account_id: string | null;
-  matched_transaction_id: string | null;
-  notes: string | null;
+  extraction_method: string;
+  total_extracted: number;
+  valid_count: number;
+  duplicate_count: number;
+  invalid_count: number;
+  can_import: boolean;
+  records: SimplePreviewRecord[];
 }
 
-export interface ImportPreviewResponse {
-  import_batch_id: string;
-  review_version: number;
-  document_type: string | null;
-  can_approve: boolean;
-  blocking_reasons: string[];
-  selected_for_import: ImportPreviewItem[];
-  excluded_or_skipped: ImportPreviewItem[];
-  matched_existing: ImportPreviewItem[];
-  unresolved_records: ImportPreviewItem[];
-  expected_financial_impact: Record<string, string | number>;
-  remaining_reconciliation_differences: Record<string, unknown>;
-}
-
-export interface ImportApprovalResponse {
-  import_batch_id: string;
-  audit_id: string;
+export interface SimpleImportConfirmResponse {
+  document_id: string;
+  import_batch_id: string | null;
+  imported_count: number;
+  skipped_duplicates: number;
+  skipped_invalid: number;
   processing_status: string;
-  review_version: number;
-  created_records_count: number;
-  linked_evidence_count: number;
-  expected_impact: Record<string, unknown>;
-  actual_impact: Record<string, unknown>;
-  verification_status: 'verified' | 'discrepancy_detected' | 'not_applicable';
-  verification_report: Record<string, unknown>;
-  approved_at: string;
 }
 
-export interface ImportReversalResponse {
-  import_batch_id: string;
-  audit_id: string;
-  processing_status: string;
-  reversed_records_count: number;
-  unlinked_evidence_count: number;
-  reversed_at: string;
-}
-
-export interface ImportAuditEntryResponse {
+export interface MonthlyAnalyticsResponse {
   id: string;
-  import_batch_id: string;
-  review_version: number;
-  action: 'approved' | 'reversed';
-  expected_impact: Record<string, unknown>;
-  actual_impact: Record<string, unknown>;
-  verification_status: string;
-  verification_report: Record<string, unknown>;
-  created_at: string;
-}
-
-export interface PipelineStatusResponse {
-  import_batch_id: string;
-  document_id: string | null;
-  processing_status: string;
-  dispatch_status: string;
-  airflow_dag_run_id: string | null;
-  airflow: {
-    available: boolean;
-    dag_run_id?: string;
-    state: string | null;
-    start_date?: string | null;
-    end_date?: string | null;
-    tasks: Array<{
-      task_id: string;
-      state: string | null;
-      try_number?: number;
-      duration?: number | null;
-      start_date?: string | null;
-      end_date?: string | null;
-    }>;
-  };
-  latest_etl_run: {
-    id: string;
-    processing_status: string;
-    input_record_count: number;
-    accepted_count: number;
-    duplicate_count: number;
-    review_required_count: number;
-    rejected_count: number;
-    reconciliation_status: string;
-    reconciliation_results: Record<string, unknown>;
-    validation_failures: Array<Record<string, unknown>>;
-    duration_ms: number;
-    error_summary: string | null;
-    started_at: string;
-    completed_at: string | null;
-  } | null;
-  artifacts: {
-    bronze: boolean;
-    silver: boolean;
-    quarantine: boolean;
-    reconciliation: boolean;
-  };
-  dashboards: {
-    airflow_url: string;
-    spark_history_url: string;
-  };
+  user_id: string;
+  month_key: string;
+  total_income: string;
+  total_expenditure: string;
+  net_savings: string;
+  savings_rate: string;
+  transaction_count: number;
+  top_category: string | null;
+  category_breakdown: Record<string, string>;
+  ml_features: Record<string, string | number | null>;
+  computed_at: string;
 }
 
 export interface ImportRecordResponse {
@@ -782,6 +668,48 @@ export interface CashflowSummaryResponse {
   series: CashflowPeriodPoint[];
 }
 
+export interface TwinAssetAllocationItem {
+  category: string;
+  amount: string;
+  percentage: string;
+  liquidity: 'liquid' | 'illiquid';
+}
+
+export interface TwinHealthIndicator {
+  key: string;
+  label: string;
+  value: string | null;
+  unit: 'currency' | 'percent' | 'months' | 'ratio';
+  status: 'good' | 'moderate' | 'attention' | 'unavailable';
+  unavailable_reason: string | null;
+  explanation: string;
+}
+
+export interface TwinMonthlyCashflowSummary {
+  period_start: string;
+  period_end: string;
+  actual_income: string | null;
+  expected_income: string;
+  actual_expenditure: string | null;
+  essential_expenses: string | null;
+  discretionary_expenses: string | null;
+  interest_expenditure: string | null;
+  expected_commitments: string;
+  monthly_debt_emi: string;
+  monthly_surplus: string | null;
+  excluded_transfers: string;
+  excluded_investments: string;
+  excluded_debt_principal: string;
+}
+
+export interface TwinMonthlyTrendPoint {
+  period: string;
+  received_income: string;
+  consumption_expenditure: string;
+  interest_expenditure: string;
+  savings_amount: string;
+}
+
 export interface FinancialTwinStateResponse {
   accounts: AccountResponse[];
   assets: AssetResponse[];
@@ -793,7 +721,14 @@ export interface FinancialTwinStateResponse {
   recorded_total_liabilities: string;
   recorded_net_worth: string;
   available_cash: string;
+  available_unreserved_cash: string;
   reserved_cash: string;
+  liquid_assets: string;
+  illiquid_assets: string;
+  asset_allocation: TwinAssetAllocationItem[];
+  monthly_cashflow: TwinMonthlyCashflowSummary;
+  health_indicators: TwinHealthIndicator[];
+  monthly_trends: TwinMonthlyTrendPoint[];
   data_coverage_notes: string[];
   missing_or_stale_info: string[];
   as_of: string;
@@ -816,6 +751,7 @@ export interface NetWorthSnapshotItem {
 
 export interface NetWorthHistoryResponse {
   snapshots: NetWorthSnapshotItem[];
+  monthly_trends?: TwinMonthlyTrendPoint[];
   missing_periods_note: string;
 }
 

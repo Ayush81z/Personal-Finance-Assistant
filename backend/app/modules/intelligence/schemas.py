@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from app.core.pagination import MoneyDecimal
@@ -63,6 +63,48 @@ class CashflowSummaryResponse(BaseModel):
     series: list[CashflowPeriodPoint]
 
 
+class TwinAssetAllocationItem(BaseModel):
+    category: str
+    amount: MoneyDecimal
+    percentage: Decimal
+    liquidity: Literal["liquid", "illiquid"]
+
+
+class TwinHealthIndicator(BaseModel):
+    key: str
+    label: str
+    value: Decimal | None = None
+    unit: Literal["currency", "percent", "months", "ratio"]
+    status: Literal["good", "moderate", "attention", "unavailable"]
+    unavailable_reason: str | None = None
+    explanation: str
+
+
+class TwinMonthlyCashflowSummary(BaseModel):
+    period_start: date
+    period_end: date
+    actual_income: MoneyDecimal | None
+    expected_income: MoneyDecimal
+    actual_expenditure: MoneyDecimal | None
+    essential_expenses: MoneyDecimal | None
+    discretionary_expenses: MoneyDecimal | None
+    interest_expenditure: MoneyDecimal | None
+    expected_commitments: MoneyDecimal
+    monthly_debt_emi: MoneyDecimal
+    monthly_surplus: MoneyDecimal | None
+    excluded_transfers: MoneyDecimal
+    excluded_investments: MoneyDecimal
+    excluded_debt_principal: MoneyDecimal
+
+
+class TwinMonthlyTrendPoint(BaseModel):
+    period: str
+    received_income: MoneyDecimal
+    consumption_expenditure: MoneyDecimal
+    interest_expenditure: MoneyDecimal
+    savings_amount: MoneyDecimal
+
+
 class FinancialTwinStateResponse(BaseModel):
     accounts: list[AccountResponse]
     assets: list[AssetResponse]
@@ -74,7 +116,14 @@ class FinancialTwinStateResponse(BaseModel):
     recorded_total_liabilities: MoneyDecimal
     recorded_net_worth: MoneyDecimal
     available_cash: MoneyDecimal
+    available_unreserved_cash: MoneyDecimal
     reserved_cash: MoneyDecimal
+    liquid_assets: MoneyDecimal
+    illiquid_assets: MoneyDecimal
+    asset_allocation: list[TwinAssetAllocationItem]
+    monthly_cashflow: TwinMonthlyCashflowSummary
+    health_indicators: list[TwinHealthIndicator]
+    monthly_trends: list[TwinMonthlyTrendPoint]
     data_coverage_notes: list[str]
     missing_or_stale_info: list[str]
     as_of: datetime
@@ -99,6 +148,7 @@ class NetWorthSnapshotItem(BaseModel):
 
 class NetWorthHistoryResponse(BaseModel):
     snapshots: list[NetWorthSnapshotItem]
+    monthly_trends: list[TwinMonthlyTrendPoint] = []
     missing_periods_note: str
 
 

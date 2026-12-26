@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Archive, ChevronDown, ChevronUp, Edit2, ExternalLink, Plus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Archive, Edit2, Plus, RefreshCw } from 'lucide-react';
+import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
-import { importsApi } from '@/api/imports.api';
-import type { ImportRecordResponse, PipelineStatusResponse } from '@/api/types';
+import type { ImportRecordResponse, MonthlyAnalyticsResponse } from '@/api/types';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { Dialog, Drawer } from '@/components/shared/Dialog';
 import { FinancialStatusIndicator } from '@/components/shared/FinancialStatusIndicator';
@@ -12,8 +11,7 @@ import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/shared/Sta
 import { useToast } from '@/components/shared/Toast';
 import { Button } from '@/components/ui/Button';
 import { useFinancialStore } from '@/context/FinancialStoreContext';
-import { ProcessingLifecycleTimeline } from '@/features/ingestion/ProcessingLifecycleTimeline';
-import { formatShortDate } from '@/lib/currency';
+import { formatCurrency, formatShortDate } from '@/lib/currency';
 import type { DataSource, ImportJob } from '@/types/financial';
 
 export function DataSourcesPage() {
@@ -35,7 +33,6 @@ export function DataSourcesPage() {
     void loadSourcesData();
   }, [loadSourcesData]);
 
-  const navigate = useNavigate();
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<DataSource | null>(null);
   const [sourceName, setSourceName] = useState('');
@@ -46,13 +43,37 @@ export function DataSourcesPage() {
   const [selectedImport, setSelectedImport] = useState<ImportJob | null>(null);
   const [importRecords, setImportRecords] = useState<ImportRecordResponse[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
-  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatusResponse | null>(null);
-  const [techExpanded, setTechExpanded] = useState(false);
-  const [artifactPreview, setArtifactPreview] = useState<{
-    name: string;
-    data: Record<string, unknown>;
-  } | null>(null);
-  const [artifactLoading, setArtifactLoading] = useState(false);
+
+  const [analytics, setAnalytics] = useState<MonthlyAnalyticsResponse[]>([]);
+  const [refreshingAnalytics, setRefreshingAnalytics] = useState(false);
+
+  useEffect(() => {
+    void documentsApi
+      .listMonthlyAnalytics()
+      .then(setAnalytics)
+      .catch(() => setAnalytics([]));
+  }, []);
+
+  const handleRefreshAnalytics = async () => {
+    setRefreshingAnalytics(true);
+    try {
+      const rows = await documentsApi.refreshMonthlyAnalytics();
+      setAnalytics(rows);
+      pushToast({
+        title: 'PySpark analytics refreshed',
+        description: `${rows.length} monthly record(s) computed in PostgreSQL.`,
+        tone: 'positive',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Analytics refresh failed',
+        description: formatApiErrorMessage(err, 'Unable to run PySpark analytics ETL.'),
+        tone: 'negative',
+      });
+    } finally {
+      setRefreshingAnalytics(false);
+    }
+  };
 
   const openCreate = () => {
     setEditingSource(null);
@@ -102,11 +123,25 @@ export function DataSourcesPage() {
     }
   };
 
+  const openImportInspector = async (job: ImportJob) => {
+    setSelectedImport(job);
+    setImportRecords([]);
+    setRecordsLoading(true);
+    try {
+      const res = await loadImportRecords(job.id);
+      setImportRecords(res.items);
+    } catch {
+      setImportRecords([]);
+    } finally {
+      setRecordsLoading(false);
+    }
+  };
+
   const importColumns: DataTableColumn<ImportJob>[] = [
     {
       key: 'id',
-      header: 'Import ID',
-      render: (row) => <span className="font-mono text-xs">{row.id.slice(0, 8)}</span>,
+      header: 'Batch',
+      render: (row) => <span className="font-mono text-xs">{row.id.slice(0, 8)}…</span>,
     },
     {
       key: 'date',
@@ -117,11 +152,10 @@ export function DataSourcesPage() {
     },
     {
       key: 'counts',
-      header: 'Accepted / Dup / Rejected / Review',
+      header: 'Imported / Dup / Skipped',
       render: (row) => (
         <span className="text-xs tabular-nums">
-          {row.acceptedRecords ?? 0} / {row.duplicatesSkipped} / {row.rejectedCount ?? 0} /{' '}
-          {row.reviewRequiredCount ?? 0}
+          {row.acceptedRecords ?? 0} / {row.duplicatesSkipped} / {row.rejectedCount ?? 0}
         </span>
       ),
     },
@@ -130,73 +164,29 @@ export function DataSourcesPage() {
       header: 'Status',
       render: (row) => <FinancialStatusIndicator label={row.status} tone="neutral" />,
     },
-    {
-      key: 'review',
-      header: 'Review',
-      render: (row) => (
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          onClick={(e) => {
-            e.stopPropagation();
-            navigate(`/imports/${row.id}/review`);
-          }}
-        >
-          Open Review
-        </Button>
-      ),
-    },
   ];
-
-  const handleInspectImport = async (job: ImportJob) => {
-    setSelectedImport(job);
-    setImportRecords([]);
-    setPipelineStatus(null);
-    setTechExpanded(false);
-    setArtifactPreview(null);
-    setRecordsLoading(true);
-    try {
-      const [recs, pipe] = await Promise.all([
-        loadImportRecords(job.id),
-        importsApi.getPipelineStatus(job.id).catch(() => null),
-      ]);
-      setImportRecords(recs.items);
-      setPipelineStatus(pipe);
-    } finally {
-      setRecordsLoading(false);
-    }
-  };
-
-  const handleLoadArtifact = async (
-    name: 'bronze' | 'silver' | 'quarantine' | 'reconciliation',
-  ) => {
-    if (!selectedImport) return;
-    setArtifactLoading(true);
-    try {
-      const res = await importsApi.getArtifactPreview(selectedImport.id, name);
-      setArtifactPreview({ name: res.artifact, data: res.data });
-    } catch (err) {
-      pushToast({
-        title: 'Artifact unavailable',
-        description: formatApiErrorMessage(err, 'Unable to load inspection artifact.'),
-        tone: 'warning',
-      });
-    } finally {
-      setArtifactLoading(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Data Sources & Pipeline Runs"
-        description="Configured financial sources, Airflow/PySpark pipeline execution status, and import batch history."
+        title="Data Sources & Analytics"
+        description="Configured financial sources, import history, and PySpark monthly analytics."
         actions={
-          <Button variant="primary" size="md" onClick={openCreate}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add data source
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={refreshingAnalytics}
+              onClick={() => void handleRefreshAnalytics()}
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              {refreshingAnalytics ? 'Computing…' : 'Refresh PySpark Analytics'}
+            </Button>
+            <Button variant="primary" size="md" onClick={openCreate}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add data source
+            </Button>
+          </div>
         }
       />
 
@@ -218,37 +208,45 @@ export function DataSourcesPage() {
             {dataSources.length === 0 ? (
               <EmptyState
                 title="No data sources configured"
-                description="Add a source configuration to track where manual or future imported statements originate."
+                description="Add a source configuration to track where uploaded statements originate."
               />
             ) : (
-              <ul className="divide-y divide-border text-xs">
+              <ul className="divide-y divide-border">
                 {dataSources.map((src) => (
                   <li key={src.id} className="flex items-center justify-between py-3">
                     <div>
-                      <p className="font-medium text-text-primary">{src.name}</p>
-                      <p className="text-text-secondary">
-                        {src.sourceType.replace(/_/g, ' ')} · Updated{' '}
-                        {formatShortDate(src.lastImportAt)}
+                      <p className="text-sm font-medium text-text-primary">{src.name}</p>
+                      <p className="text-xs text-text-secondary">
+                        {src.sourceType.replace(/_/g, ' ')} ·{' '}
+                        {src.associatedAccount ?? 'Unlinked account'}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <FinancialStatusIndicator label={src.processingStatus} tone="neutral" />
-                      <button
-                        type="button"
-                        aria-label={`Edit ${src.name}`}
+                      <FinancialStatusIndicator label={src.processingStatus} tone="positive" />
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => openEdit(src)}
-                        className="rounded p-1 text-text-secondary hover:bg-surface-subtle"
+                        aria-label={`Edit ${src.name}`}
                       >
                         <Edit2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          void archiveDataSource(src.id).then(() =>
+                            pushToast({
+                              title: 'Source archived',
+                              description: src.name,
+                              tone: 'info',
+                            }),
+                          );
+                        }}
                         aria-label={`Archive ${src.name}`}
-                        onClick={() => void archiveDataSource(src.id)}
-                        className="rounded p-1 text-text-secondary hover:bg-surface-subtle hover:text-negative"
                       >
                         <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      </Button>
                     </div>
                   </li>
                 ))}
@@ -257,11 +255,56 @@ export function DataSourcesPage() {
           </section>
 
           <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
+            <h2 className="mb-3 text-base font-semibold text-text-primary">
+              PySpark Monthly Analytics
+            </h2>
+            {analytics.length === 0 ? (
+              <EmptyState
+                title="No monthly analytics computed yet"
+                description="Click Refresh PySpark Analytics or run the Spark ETL CLI to compute monthly summaries."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-border text-text-secondary">
+                    <tr>
+                      <th className="py-2 pr-3">Month</th>
+                      <th className="py-2 pr-3">Income</th>
+                      <th className="py-2 pr-3">Expenditure</th>
+                      <th className="py-2 pr-3">Net Savings</th>
+                      <th className="py-2 pr-3">Savings Rate</th>
+                      <th className="py-2">Top Category</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {analytics.map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-2 pr-3 font-mono font-medium">{row.month_key}</td>
+                        <td className="py-2 pr-3 tabular-nums">
+                          {formatCurrency(Math.round(Number(row.total_income) * 100), 'INR')}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">
+                          {formatCurrency(Math.round(Number(row.total_expenditure) * 100), 'INR')}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">
+                          {formatCurrency(Math.round(Number(row.net_savings) * 100), 'INR')}
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">{row.savings_rate}%</td>
+                        <td className="py-2 text-text-secondary">{row.top_category ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
             <h2 className="mb-3 text-base font-semibold text-text-primary">Import History</h2>
             {importJobs.length === 0 ? (
               <EmptyState
                 title="No import batches recorded"
-                description="Persisted import batches and row-level validation records will appear here once Stage 3 ingestion pipelines execute."
+                description="Uploaded and confirmed statement imports will appear here."
               />
             ) : (
               <DataTable
@@ -269,7 +312,7 @@ export function DataSourcesPage() {
                 columns={importColumns}
                 rows={importJobs}
                 getRowKey={(r) => r.id}
-                onRowClick={(r) => void handleInspectImport(r)}
+                onRowClick={(r) => void openImportInspector(r)}
               />
             )}
           </section>
@@ -346,154 +389,26 @@ export function DataSourcesPage() {
       <Drawer
         open={Boolean(selectedImport)}
         onOpenChange={(o) => !o && setSelectedImport(null)}
-        title={`Pipeline Run · ${selectedImport?.id.slice(0, 8) ?? ''}`}
-        description="Processing lifecycle, Airflow task outcomes, Spark artifacts, and staged records."
+        title={`Import Batch ${selectedImport?.id.slice(0, 8) ?? ''}`}
+        description="Persisted import batch summary."
       >
-        {selectedImport && (
-          <div className="space-y-4">
-            <ProcessingLifecycleTimeline
-              importBatchId={selectedImport.id}
-              initialStatus={selectedImport.status}
-              onOpenReview={(id) => {
-                setSelectedImport(null);
-                navigate(`/imports/${id}/review`);
-              }}
-            />
-
-            <div className="rounded-lg border border-border bg-bg">
-              <button
-                type="button"
-                onClick={() => setTechExpanded((v) => !v)}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-semibold text-text-primary"
-              >
-                <span>Technical Execution & Pipeline Artifacts</span>
-                {techExpanded ? (
-                  <ChevronUp className="h-4 w-4 text-text-secondary" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-text-secondary" />
-                )}
-              </button>
-              {techExpanded && (
-                <div className="space-y-3 border-t border-border p-3 text-xs">
-                  {pipelineStatus ? (
-                    <>
-                      <div className="space-y-1 text-[11px] text-text-secondary">
-                        <p>
-                          DAG Run:{' '}
-                          <span className="font-mono text-text-primary">
-                            {pipelineStatus.airflow_dag_run_id ?? 'Not dispatched'}
-                          </span>
-                        </p>
-                        {pipelineStatus.latest_etl_run && (
-                          <p>
-                            PySpark ETL: {pipelineStatus.latest_etl_run.processing_status} ·{' '}
-                            {pipelineStatus.latest_etl_run.duration_ms} ms · Reconciliation:{' '}
-                            {pipelineStatus.latest_etl_run.reconciliation_status}
-                          </p>
-                        )}
-                      </div>
-
-                      {pipelineStatus.airflow.tasks.length > 0 && (
-                        <div className="space-y-1">
-                          <p className="font-medium text-text-primary">Airflow Tasks</p>
-                          <ul className="space-y-1">
-                            {pipelineStatus.airflow.tasks.map((t) => (
-                              <li
-                                key={t.task_id}
-                                className="flex items-center justify-between rounded bg-surface px-2 py-1 text-[11px]"
-                              >
-                                <span className="font-mono">{t.task_id}</span>
-                                <FinancialStatusIndicator
-                                  label={t.state ?? 'pending'}
-                                  tone={
-                                    t.state === 'success'
-                                      ? 'positive'
-                                      : t.state === 'failed'
-                                        ? 'negative'
-                                        : 'neutral'
-                                  }
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={pipelineStatus.dashboards.airflow_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-medium text-accent hover:underline"
-                        >
-                          Airflow UI <ExternalLink className="h-3 w-3" />
-                        </a>
-                        <a
-                          href={pipelineStatus.dashboards.spark_history_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-medium text-accent hover:underline"
-                        >
-                          Spark History Server <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {(['bronze', 'silver', 'quarantine', 'reconciliation'] as const).map((art) => (
-                          <Button
-                            key={art}
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={!pipelineStatus.artifacts[art] || artifactLoading}
-                            onClick={() => void handleLoadArtifact(art)}
-                          >
-                            Preview {art}
-                          </Button>
-                        ))}
-                      </div>
-
-                      {artifactPreview && (
-                        <div className="rounded border border-border bg-surface p-2">
-                          <p className="mb-1 text-[11px] font-semibold uppercase text-text-primary">
-                            {artifactPreview.name} preview
-                          </p>
-                          <pre className="max-h-48 overflow-auto text-[11px] text-text-secondary">
-                            {JSON.stringify(artifactPreview.data, null, 2)}
-                          </pre>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-text-secondary">Pipeline metadata unavailable.</p>
-                  )}
+        {recordsLoading ? (
+          <LoadingSkeleton className="h-24 w-full" />
+        ) : importRecords.length === 0 ? (
+          <p className="text-xs text-text-secondary">
+            Direct document imports are linked directly to your ledger transactions.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border text-xs">
+            {importRecords.map((rec) => (
+              <li key={rec.id} className="py-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">Row #{rec.source_row_number}</span>
+                  <FinancialStatusIndicator label={rec.validation_status} tone="neutral" />
                 </div>
-              )}
-            </div>
-
-            <div>
-              <h3 className="mb-2 text-xs font-semibold text-text-primary">Staged Records</h3>
-              {recordsLoading ? (
-                <LoadingSkeleton className="h-24 w-full" />
-              ) : importRecords.length === 0 ? (
-                <p className="text-xs text-text-secondary">No row-level import records found.</p>
-              ) : (
-                <ul className="divide-y divide-border text-xs">
-                  {importRecords.map((rec) => (
-                    <li key={rec.id} className="py-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium">Row #{rec.source_row_number}</span>
-                        <FinancialStatusIndicator label={rec.validation_status} tone="neutral" />
-                      </div>
-                      <p className="mt-1 font-mono text-[11px] text-text-secondary">
-                        {rec.record_fingerprint.slice(0, 16)}…
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+              </li>
+            ))}
+          </ul>
         )}
       </Drawer>
     </div>

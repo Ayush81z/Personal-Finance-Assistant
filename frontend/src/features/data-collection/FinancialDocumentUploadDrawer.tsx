@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Info, Trash2, Upload } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, FileText, Info, Trash2, Upload } from 'lucide-react';
 import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
-import type { DocumentUploadResponse } from '@/api/types';
+import type { SimpleImportPreviewResponse } from '@/api/types';
 import { Drawer } from '@/components/shared/Dialog';
+import { FinancialStatusIndicator } from '@/components/shared/FinancialStatusIndicator';
 import { useToast } from '@/components/shared/Toast';
 import { Button } from '@/components/ui/Button';
 import { useFinancialStore } from '@/context/FinancialStoreContext';
-import { ProcessingLifecycleTimeline } from '@/features/ingestion/ProcessingLifecycleTimeline';
+import { formatCurrency } from '@/lib/currency';
 import type { DocumentCategory, LinkedRecordType, UploadEntryPoint } from '@/types/financial';
 
 export interface DocumentCategoryOption {
@@ -48,15 +48,14 @@ const ENTRY_DEFAULT_CATEGORY: Record<UploadEntryPoint, DocumentCategory> = {
 };
 
 const ENTRY_SUGGESTED_HINTS: Record<UploadEntryPoint, string> = {
-  overview: 'Suggested: Bank statements, payslips, investment & loan statements',
-  transactions: 'Suggested: Bank statements & credit card statements',
-  'income-expenses': 'Suggested: Payslips, Form 16/16A & tax documents',
-  'financial-twin': 'Suggested: Investment statements, loan statements & bank statements',
-  attachment: 'Attach supporting evidence directly to this financial record',
+  overview: 'Upload a statement to extract, preview, and import transactions.',
+  transactions: 'Upload a bank or credit card statement to import transactions.',
+  'income-expenses': 'Upload payslips, Form 16/16A, or income documents.',
+  'financial-twin': 'Upload investment, loan, or bank balance statements.',
+  attachment: 'Attach supporting evidence directly to this financial record.',
 };
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
-const MAX_FILES_PER_UPLOAD = 5;
 const ALLOWED_EXTENSIONS = ['.pdf', '.csv', '.xlsx', '.png', '.jpg', '.jpeg'];
 
 function toBackendCategory(cat: DocumentCategory): string {
@@ -85,8 +84,15 @@ export function FinancialDocumentUploadDrawer({
   linkedRecord,
   onUploaded,
 }: FinancialDocumentUploadDrawerProps) {
-  const navigate = useNavigate();
-  const { accounts, financialYear, loadDocumentsData, loadSourcesData } = useFinancialStore();
+  const {
+    accounts,
+    financialYear,
+    loadOverviewData,
+    loadTwinData,
+    loadTransactionsData,
+    loadDocumentsData,
+    loadSourcesData,
+  } = useFinancialStore();
   const { pushToast } = useToast();
 
   const [category, setCategory] = useState<DocumentCategory>(
@@ -94,111 +100,129 @@ export function FinancialDocumentUploadDrawer({
   );
   const [accountId, setAccountId] = useState<string>('');
   const [financialPeriod, setFinancialPeriod] = useState<string>(financialYear || '');
-  const [files, setFiles] = useState<File[]>([]);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const [results, setResults] = useState<DocumentUploadResponse[]>([]);
+  const [preview, setPreview] = useState<SimpleImportPreviewResponse | null>(null);
+  const [isDuplicateDoc, setIsDuplicateDoc] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [importedDone, setImportedDone] = useState(false);
+
+  const requiresAccount =
+    category === 'bank_statement' || category === 'credit_card_statement';
 
   useEffect(() => {
     if (open) {
       setCategory(defaultCategory ?? ENTRY_DEFAULT_CATEGORY[entryPoint]);
       setAccountId('');
       setFinancialPeriod(financialYear || '');
-      setFiles([]);
+      setSelectedFile(null);
       setValidationError(null);
       setUploading(false);
       setUploadProgress(0);
-      setResults([]);
+      setPreview(null);
+      setIsDuplicateDoc(false);
+      setConfirming(false);
+      setImportedDone(false);
     }
   }, [open, defaultCategory, entryPoint, financialYear]);
 
-  const handleFilesSelect = (fileList: FileList | null) => {
+  const handleFileSelect = (file: File | undefined) => {
     setValidationError(null);
-    if (!fileList || fileList.length === 0) return;
+    setPreview(null);
+    setImportedDone(false);
+    if (!file) return;
 
-    const incoming = Array.from(fileList);
-    if (incoming.length + files.length > MAX_FILES_PER_UPLOAD) {
-      setValidationError(`Maximum ${MAX_FILES_PER_UPLOAD} files per upload.`);
+    const lower = file.name.toLowerCase();
+    if (!ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+      setValidationError('Unsupported file format. Allowed: PDF, CSV, XLSX, PNG, JPG.');
       return;
     }
-
-    const accepted: File[] = [];
-    for (const file of incoming) {
-      const lower = file.name.toLowerCase();
-      if (!ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-        setValidationError(`Unsupported format for '${file.name}'. Allowed: PDF, CSV, XLSX, PNG, JPG.`);
-        return;
-      }
-      if (file.size === 0) {
-        setValidationError(`'${file.name}' is empty.`);
-        return;
-      }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        setValidationError(`'${file.name}' exceeds the 20 MB maximum size.`);
-        return;
-      }
-      accepted.push(file);
+    if (file.size === 0) {
+      setValidationError('Selected file is empty.');
+      return;
     }
-    setFiles((prev) => [...prev, ...accepted]);
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      setValidationError('File exceeds the 20 MB maximum size.');
+      return;
+    }
+    setSelectedFile(file);
   };
 
-  const handleUpload = async () => {
-    if (files.length === 0) {
-      setValidationError('Select at least one file to upload.');
+  const handleUploadAndPreview = async () => {
+    if (!selectedFile) {
+      setValidationError('Select a file to upload.');
+      return;
+    }
+    if (requiresAccount && !accountId) {
+      setValidationError('Please select a financial account for this statement.');
       return;
     }
     setValidationError(null);
     setUploading(true);
     setUploadProgress(0);
 
-    const uploadedResponses: DocumentUploadResponse[] = [];
     try {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        if (!file) continue;
-        const res = await documentsApi.uploadWithProgress(
-          {
-            file,
-            documentCategory: toBackendCategory(category),
-            financialPeriod: financialPeriod.trim() || undefined,
-            accountId: accountId || undefined,
-          },
-          (pct) => {
-            const overall = Math.round(((i + pct / 100) / files.length) * 100);
-            setUploadProgress(overall);
-          },
-        );
-        uploadedResponses.push(res);
-        onUploaded?.({
-          id: res.document_id,
-          title: res.original_filename,
-          importBatchId: res.import_batch_id,
-        });
-      }
-
-      setResults(uploadedResponses);
-      setFiles([]);
-      await Promise.all([loadDocumentsData(), loadSourcesData()]);
-
-      const dupCount = uploadedResponses.filter((r) => r.is_duplicate).length;
-      pushToast({
-        title:
-          dupCount > 0 && dupCount === uploadedResponses.length
-            ? 'Existing document referenced'
-            : 'Document uploaded',
-        description:
-          dupCount > 0
-            ? `${uploadedResponses.length} file(s) processed (${dupCount} duplicate detected).`
-            : `${uploadedResponses.length} file(s) queued for extraction and ETL.`,
-        tone: dupCount > 0 ? 'info' : 'positive',
+      const uploaded = await documentsApi.uploadWithProgress(
+        {
+          file: selectedFile,
+          documentCategory: toBackendCategory(category),
+          financialPeriod: financialPeriod.trim() || undefined,
+          accountId: accountId || undefined,
+        },
+        (pct) => setUploadProgress(pct),
+      );
+      setIsDuplicateDoc(uploaded.is_duplicate);
+      onUploaded?.({
+        id: uploaded.document_id,
+        title: uploaded.original_filename,
+        importBatchId: uploaded.import_batch_id,
       });
+
+      const prev = await documentsApi.previewImport(
+        uploaded.document_id,
+        accountId || undefined,
+      );
+      setPreview(prev);
+      await Promise.all([loadDocumentsData(), loadSourcesData()]);
     } catch (err) {
-      const msg = formatApiErrorMessage(err, 'Failed to upload document.');
+      const msg = formatApiErrorMessage(err, 'Unable to upload and extract document.');
       setValidationError(msg);
       pushToast({ title: 'Upload failed', description: msg, tone: 'negative' });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!preview) return;
+    setConfirming(true);
+    setValidationError(null);
+    try {
+      const res = await documentsApi.confirmImport(
+        preview.document_id,
+        accountId || preview.account_id || undefined,
+      );
+      setImportedDone(true);
+      pushToast({
+        title: 'Import completed',
+        description: `${res.imported_count} transaction(s) imported (${res.skipped_duplicates} duplicate, ${res.skipped_invalid} invalid skipped).`,
+        tone: 'positive',
+      });
+      await Promise.all([
+        loadOverviewData('monthly', true),
+        loadTwinData(true),
+        loadTransactionsData(),
+        loadDocumentsData(),
+        loadSourcesData(),
+      ]);
+    } catch (err) {
+      const msg = formatApiErrorMessage(err, 'Unable to confirm import.');
+      setValidationError(msg);
+      pushToast({ title: 'Import failed', description: msg, tone: 'negative' });
+    } finally {
+      setConfirming(false);
     }
   };
 
@@ -224,7 +248,10 @@ export function FinancialDocumentUploadDrawer({
             <select
               id="upload-doc-category"
               value={category}
-              onChange={(e) => setCategory(e.target.value as DocumentCategory)}
+              onChange={(e) => {
+                setCategory(e.target.value as DocumentCategory);
+                setPreview(null);
+              }}
               className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
             >
               {DOCUMENT_CATEGORY_OPTIONS.map((opt) => (
@@ -237,15 +264,18 @@ export function FinancialDocumentUploadDrawer({
 
           <div>
             <label htmlFor="upload-account-id" className="block text-xs font-medium text-text-primary">
-              Associated account (optional)
+              Financial account {requiresAccount ? '(required)' : '(optional)'}
             </label>
             <select
               id="upload-account-id"
               value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
+              onChange={(e) => {
+                setAccountId(e.target.value);
+                setPreview(null);
+              }}
               className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
             >
-              <option value="">Select later during review</option>
+              <option value="">Select account…</option>
               {accounts
                 .filter((a) => !a.archived)
                 .map((acc) => (
@@ -273,7 +303,7 @@ export function FinancialDocumentUploadDrawer({
 
         <div>
           <label htmlFor="upload-file-input" className="block text-xs font-medium text-text-primary">
-            Select files (PDF, CSV, XLSX, PNG, JPG · max 20 MB each · up to 5 files)
+            Select file (PDF, CSV, XLSX, PNG, JPG · max 20 MB)
           </label>
           <label
             htmlFor="upload-file-input"
@@ -281,61 +311,42 @@ export function FinancialDocumentUploadDrawer({
           >
             <Upload className="h-5 w-5 text-text-secondary" aria-hidden="true" />
             <span className="mt-2 text-xs font-medium text-text-primary">
-              Choose financial documents to upload
+              {selectedFile ? selectedFile.name : 'Choose a financial document'}
             </span>
             <span className="mt-0.5 text-[11px] text-text-secondary">
-              Stored securely in Fiscally backend and processed via Airflow & PySpark
+              Upload → Extract → Validate → Preview → Confirm Import
             </span>
             <input
               id="upload-file-input"
               type="file"
-              multiple
               accept=".pdf,.csv,.xlsx,.png,.jpg,.jpeg"
-              onChange={(e) => handleFilesSelect(e.target.files)}
+              onChange={(e) => handleFileSelect(e.target.files?.[0])}
               className="sr-only"
             />
           </label>
         </div>
 
-        {validationError && (
-          <p role="alert" className="text-xs text-negative">
-            {validationError}
-          </p>
-        )}
-
-        {files.length > 0 && (
-          <ul className="space-y-1.5">
-            {files.map((file, idx) => (
-              <li
-                key={`${file.name}-${idx}`}
-                className="flex items-center justify-between rounded-md border border-border bg-surface px-3 py-2 text-xs"
-              >
-                <div className="flex items-center gap-2 truncate">
-                  <FileText className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                  <span className="truncate font-medium text-text-primary">{file.name}</span>
-                  <span className="text-text-secondary">
-                    {file.size >= 1024 * 1024
-                      ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-                      : `${Math.max(1, Math.round(file.size / 1024))} KB`}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                  className="rounded p-1 text-text-secondary hover:text-negative"
-                  aria-label={`Remove ${file.name}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
+        {selectedFile && !preview && (
+          <div className="flex items-center justify-between rounded-md border border-border bg-surface px-3 py-2 text-xs">
+            <div className="flex items-center gap-2 truncate">
+              <FileText className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span className="truncate font-medium text-text-primary">{selectedFile.name}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedFile(null)}
+              className="rounded p-1 text-text-secondary hover:text-negative"
+              aria-label="Remove selected file"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
 
         {uploading && (
           <div className="space-y-1">
             <div className="flex justify-between text-xs text-text-secondary">
-              <span>Uploading to server…</span>
+              <span>Uploading & extracting records…</span>
               <span className="tabular-nums">{uploadProgress}%</span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
@@ -347,37 +358,83 @@ export function FinancialDocumentUploadDrawer({
           </div>
         )}
 
-        {results.length > 0 && (
-          <div className="space-y-3">
-            {results.map((res) => (
-              <div key={res.document_id} className="space-y-2">
-                <div className="flex items-start gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs">
-                  {res.is_duplicate ? (
-                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-positive" aria-hidden="true" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-text-primary truncate">{res.original_filename}</p>
-                    <p className="text-[11px] text-text-secondary">
-                      {res.is_duplicate
-                        ? 'Exact duplicate already uploaded — referencing existing batch.'
-                        : `Ingested (${res.processing_status})`}
-                    </p>
-                  </div>
-                </div>
-                {res.import_batch_id && (
-                  <ProcessingLifecycleTimeline
-                    importBatchId={res.import_batch_id}
-                    initialStatus={res.processing_status}
-                    onOpenReview={(batchId) => {
-                      onOpenChange(false);
-                      navigate(`/imports/${batchId}/review`);
-                    }}
-                  />
-                )}
+        {validationError && (
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-negative/30 bg-negative-subtle/40 p-2.5 text-xs text-negative">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {preview && (
+          <div className="space-y-3 rounded-lg border border-border bg-bg p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <p className="font-semibold text-text-primary">
+                  Extraction Preview ({preview.extraction_method})
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  Valid: <strong className="text-positive">{preview.valid_count}</strong> · Duplicate:{' '}
+                  <strong className="text-warning">{preview.duplicate_count}</strong> · Invalid:{' '}
+                  <strong className="text-negative">{preview.invalid_count}</strong>
+                </p>
               </div>
-            ))}
+              {isDuplicateDoc && (
+                <span className="inline-flex items-center gap-1 rounded bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+                  <Info className="h-3 w-3" /> Existing file referenced
+                </span>
+              )}
+            </div>
+
+            <div className="max-h-56 overflow-auto rounded border border-border bg-surface">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="border-b border-border bg-bg text-[11px] text-text-secondary">
+                  <tr>
+                    <th className="px-2.5 py-1.5">Row</th>
+                    <th className="px-2.5 py-1.5">Details</th>
+                    <th className="px-2.5 py-1.5">Amount</th>
+                    <th className="px-2.5 py-1.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {preview.records.map((row) => {
+                    const amt = row.amount ? Number(row.amount) : null;
+                    const tone =
+                      row.status === 'valid'
+                        ? 'positive'
+                        : row.status === 'duplicate'
+                          ? 'warning'
+                          : 'negative';
+                    return (
+                      <tr key={row.sequence_number}>
+                        <td className="px-2.5 py-1.5 font-mono text-[11px]">#{row.sequence_number}</td>
+                        <td className="px-2.5 py-1.5">
+                          <p className="font-medium text-text-primary">{row.description}</p>
+                          <p className="text-[11px] text-text-secondary">
+                            {row.transaction_date ?? 'No date'}
+                            {row.skip_reason ? ` · ${row.skip_reason}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-2.5 py-1.5 tabular-nums">
+                          {amt !== null && !Number.isNaN(amt)
+                            ? `${row.direction === 'credit' ? '+' : '-'}${formatCurrency(Math.round(amt * 100), 'INR')}`
+                            : '—'}
+                        </td>
+                        <td className="px-2.5 py-1.5">
+                          <FinancialStatusIndicator label={row.status} tone={tone} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {importedDone && (
+              <div className="flex items-center gap-2 rounded-md border border-positive/30 bg-positive/10 px-3 py-2 text-xs text-positive">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Valid transactions imported into your ledger.</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -385,13 +442,23 @@ export function FinancialDocumentUploadDrawer({
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button
-            type="button"
-            disabled={uploading || files.length === 0}
-            onClick={() => void handleUpload()}
-          >
-            {uploading ? `Uploading (${uploadProgress}%)…` : 'Upload & Start Ingestion'}
-          </Button>
+          {!preview ? (
+            <Button
+              type="button"
+              disabled={uploading || !selectedFile}
+              onClick={() => void handleUploadAndPreview()}
+            >
+              {uploading ? `Uploading (${uploadProgress}%)…` : 'Upload & Preview'}
+            </Button>
+          ) : !importedDone ? (
+            <Button
+              type="button"
+              disabled={!preview.can_import || confirming}
+              onClick={() => void handleConfirmImport()}
+            >
+              {confirming ? 'Importing…' : `Confirm Import (${preview.valid_count})`}
+            </Button>
+          ) : null}
         </div>
       </div>
     </Drawer>

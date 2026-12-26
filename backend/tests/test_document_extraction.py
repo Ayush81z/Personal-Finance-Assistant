@@ -34,7 +34,10 @@ from tests.fixtures.synthetic_documents import (
 )
 
 _db_ready, _db_reason = get_database_manager().check_connectivity()
-_has_tesseract = shutil.which("tesseract") is not None
+_has_tesseract = (
+    shutil.which("tesseract") is not None
+    or Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe").is_file()
+)
 
 
 def test_csv_bank_extraction_indian_grouping_and_ambiguous_date(tmp_path: Path) -> None:

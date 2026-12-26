@@ -13,7 +13,7 @@ from app.modules.documents.models import (
     ImportBatch,
     ImportRecord,
 )
-from app.modules.etl.models import EtlRun
+from app.modules.etl.models import EtlRun, MonthlyAnalytics
 from app.modules.extraction.models import ExtractedRecord, ExtractionRun
 from app.modules.finance.models import (
     AccountBalanceSnapshot,
@@ -29,7 +29,6 @@ from app.modules.genai.models import (
     FinancialReport,
     GeneratedContent,
 )
-from app.modules.imports.models import ImportAppliedRecord, ImportApprovalAudit
 from app.modules.intelligence.models import (
     ActionEvidence,
     ActionPlan,
@@ -83,13 +82,12 @@ __all__ = [
     "ForecastValue",
     "GeneratedContent",
     "GoalAllocation",
-    "ImportAppliedRecord",
-    "ImportApprovalAudit",
     "ImportBatch",
     "ImportRecord",
     "IncomeSource",
     "Liability",
     "LiabilityBalanceSnapshot",
+    "MonthlyAnalytics",
     "RecurringCommitment",
     "ScenarioStrategy",
     "TaxAssessment",

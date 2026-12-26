@@ -1,8 +1,9 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from app.db.base import Base, UUIDPrimaryKeyMixin, utc_now
+from app.db.base import MONETARY_NUMERIC, Base, UUIDPrimaryKeyMixin, utc_now
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
@@ -10,8 +11,10 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -74,3 +77,33 @@ class EtlRun(UUIDPrimaryKeyMixin, Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MonthlyAnalytics(UUIDPrimaryKeyMixin, Base):
+    """PySpark-computed monthly income, expenditure, savings, category breakdown, and ML features."""
+
+    __tablename__ = "monthly_analytics"
+    __table_args__ = (
+        UniqueConstraint("user_id", "month_key", name="uq_monthly_analytics_user_month"),
+        Index("ix_monthly_analytics_user_month", "user_id", "month_key"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    month_key: Mapped[str] = mapped_column(String(7), nullable=False)
+    total_income: Mapped[Decimal] = mapped_column(MONETARY_NUMERIC, nullable=False, default=0)
+    total_expenditure: Mapped[Decimal] = mapped_column(MONETARY_NUMERIC, nullable=False, default=0)
+    net_savings: Mapped[Decimal] = mapped_column(MONETARY_NUMERIC, nullable=False, default=0)
+    savings_rate: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False, default=0)
+    transaction_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    top_category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    category_breakdown: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    ml_features: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )

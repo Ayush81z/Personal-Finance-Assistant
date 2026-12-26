@@ -81,33 +81,12 @@ class Settings(BaseSettings):
         default=120, ge=5, le=600, alias="EXTRACTION_TIMEOUT_SECONDS"
     )
 
-    # PySpark ETL Settings
-    spark_app_name: str = Field(default="FiscallyETL", alias="SPARK_APP_NAME")
+    # PySpark Analytics ETL Settings
+    spark_app_name: str = Field(default="FiscallyAnalyticsETL", alias="SPARK_APP_NAME")
     spark_master: str = Field(default="local[2]", alias="SPARK_MASTER")
     spark_driver_memory: str = Field(default="1g", alias="SPARK_DRIVER_MEMORY")
     spark_shuffle_partitions: int = Field(default=4, ge=1, le=200, alias="SPARK_SHUFFLE_PARTITIONS")
-    etl_reconciliation_tolerance: str = Field(default="0.01", alias="ETL_RECONCILIATION_TOLERANCE")
-    spark_event_log_enabled: bool = Field(default=True, alias="SPARK_EVENT_LOG_ENABLED")
-    spark_event_log_dir: str = Field(
-        default="./storage/spark-events", alias="SPARK_EVENT_LOG_DIR"
-    )
-    etl_artifacts_root: str = Field(
-        default="./storage/etl-artifacts", alias="ETL_ARTIFACTS_ROOT"
-    )
-
-    # Apache Airflow Orchestration Settings
-    airflow_enabled: bool = Field(default=False, alias="AIRFLOW_ENABLED")
-    airflow_api_base_url: str = Field(
-        default="http://localhost:8080/api/v2", alias="AIRFLOW_API_BASE_URL"
-    )
-    airflow_api_username: str = Field(default="airflow", alias="AIRFLOW_API_USERNAME")
-    airflow_api_password: str = Field(default="airflow", alias="AIRFLOW_API_PASSWORD")
-    airflow_ingestion_dag_id: str = Field(
-        default="financial_document_ingestion", alias="AIRFLOW_INGESTION_DAG_ID"
-    )
-    airflow_recovery_schedule: str = Field(
-        default="*/5 * * * *", alias="AIRFLOW_RECOVERY_SCHEDULE"
-    )
+    spark_ui_port: int = Field(default=4040, ge=1024, le=65535, alias="SPARK_UI_PORT")
 
     @field_validator("database_url", mode="before")
     @classmethod

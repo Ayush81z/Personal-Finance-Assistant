@@ -45,17 +45,42 @@ from app.modules.intelligence.schemas import (
     ScenarioStrategyItem,
     TaxAssessmentResponse,
     TaxReserveResponse,
+    TwinAssetAllocationItem,
+    TwinHealthIndicator,
+    TwinMonthlyCashflowSummary,
+    TwinMonthlyTrendPoint,
 )
 from app.modules.twin.models import GoalAllocation
 from app.modules.twin.repository import TwinRepository
 from app.modules.twin.service import TwinService
-from sqlalchemy import func, select
+from app.modules.users.models import UserPreference
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 SAVINGS_DEFINITION = (
     "received_income - consumption_expenditure - interest_expenditure "
     "(excludes internal_transfer, investment_allocation, credit_card_repayment, and debt principal)"
 )
+
+LIQUID_ASSET_TYPES = {
+    "equity",
+    "equity / mutual funds",
+    "mutual_fund",
+    "etf",
+    "stock",
+    "stocks",
+    "gold",
+    "fd",
+    "fixed_deposit",
+    "cash",
+    "liquid",
+}
+
+FREQUENCY_TO_MONTHLY = {
+    "monthly": Decimal("1"),
+    "quarterly": Decimal("1") / Decimal("3"),
+    "annual": Decimal("1") / Decimal("12"),
+}
 
 
 class IntelligenceService:
@@ -79,8 +104,18 @@ class IntelligenceService:
 
         total_assets = Decimal("0.00")
         total_liabilities = Decimal("0.00")
+        liquid_assets = Decimal("0.00")
+        illiquid_assets = Decimal("0.00")
         cash_gross = Decimal("0.00")
+        has_cash_account_snapshot = False
+        allocation_buckets: dict[tuple[str, str], Decimal] = {}
         missing_info: list[str] = []
+
+        def _add_bucket(category: str, liquidity: str, amount: Decimal) -> None:
+            if amount <= 0:
+                return
+            key = (category, liquidity)
+            allocation_buckets[key] = allocation_buckets.get(key, Decimal("0.00")) + amount
 
         for acc in account_responses:
             bal = (
@@ -97,8 +132,17 @@ class IntelligenceService:
                 total_liabilities += abs(bal)
             else:
                 total_assets += bal
+                liquid_assets += bal
                 if acc.account_type in {"checking", "current", "savings", "cash"}:
                     cash_gross += bal
+                    has_cash_account_snapshot = True
+                    _add_bucket("Cash & Bank", "liquid", bal)
+                elif acc.account_type == "tax_reserve":
+                    _add_bucket("Tax Reserve", "liquid", bal)
+                elif acc.account_type == "investment":
+                    _add_bucket("Investment Accounts", "liquid", bal)
+                else:
+                    _add_bucket("Other Accounts", "liquid", bal)
 
         # Non-account assets & liabilities (prevents double counting account-backed items)
         assets_rows, _ = self._twin_repo.list_assets(user_id, offset=0, limit=500)
@@ -109,7 +153,15 @@ class IntelligenceService:
             if ast.current_effective_value is None:
                 missing_info.append(f"Asset '{ast.asset_name}' has no recorded valuation.")
                 continue
-            total_assets += ast.current_effective_value
+            val = ast.current_effective_value
+            total_assets += val
+            is_liquid = ast.asset_type.strip().lower() in LIQUID_ASSET_TYPES
+            liquidity = "liquid" if is_liquid else "illiquid"
+            if is_liquid:
+                liquid_assets += val
+            else:
+                illiquid_assets += val
+            _add_bucket(ast.asset_type, liquidity, val)
 
         liab_rows, _ = self._twin_repo.list_liabilities(user_id, offset=0, limit=500)
         liab_responses = [
@@ -145,6 +197,24 @@ class IntelligenceService:
         total_assets_r = round_money(total_assets)
         total_liab_r = round_money(total_liabilities)
         net_worth_r = round_money(total_assets_r - total_liab_r)
+        liquid_assets_r = round_money(liquid_assets)
+        illiquid_assets_r = round_money(illiquid_assets)
+
+        asset_allocation = [
+            TwinAssetAllocationItem(
+                category=cat,
+                amount=round_money(amt),
+                percentage=(
+                    round_money((amt / total_assets_r) * Decimal("100"))
+                    if total_assets_r > 0
+                    else Decimal("0.00")
+                ),
+                liquidity=liq,  # type: ignore[arg-type]
+            )
+            for (cat, liq), amt in sorted(
+                allocation_buckets.items(), key=lambda kv: kv[1], reverse=True
+            )
+        ]
 
         return {
             "account_responses": account_responses,
@@ -155,6 +225,10 @@ class IntelligenceService:
             "net_worth": net_worth_r,
             "available_cash": available_cash,
             "reserved_cash": reserved_cash,
+            "liquid_assets": liquid_assets_r,
+            "illiquid_assets": illiquid_assets_r,
+            "asset_allocation": asset_allocation,
+            "has_cash_account_snapshot": has_cash_account_snapshot,
             "missing_info": missing_info,
         }
 
@@ -320,6 +394,402 @@ class IntelligenceService:
             as_of=datetime.now(UTC),
         )
 
+    def _compute_monthly_trends(self, user_id: UUID) -> list[TwinMonthlyTrendPoint]:
+        month_expr = func.to_char(Transaction.transaction_date, "YYYY-MM")
+        rows = self._session.execute(
+            select(
+                month_expr.label("period"),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Transaction.transaction_type == "income", Transaction.amount),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Transaction.transaction_type.in_(CONSUMPTION_TYPES),
+                                Transaction.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Transaction.transaction_type == "debt_repayment",
+                                func.coalesce(Transaction.interest_amount, 0),
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            )
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.archived_at.is_(None),
+                Transaction.provenance != "simulated",
+            )
+            .group_by(month_expr)
+            .order_by(month_expr.asc())
+        ).all()
+
+        return [
+            TwinMonthlyTrendPoint(
+                period=p,
+                received_income=round_money(Decimal(inc)),
+                consumption_expenditure=round_money(Decimal(exp)),
+                interest_expenditure=round_money(Decimal(interest)),
+                savings_amount=round_money(Decimal(inc) - Decimal(exp) - Decimal(interest)),
+            )
+            for p, inc, exp, interest in rows[-12:]
+        ]
+
+    def _compute_monthly_cashflow(
+        self,
+        user_id: UUID,
+        inc_rows: list[IncomeSource],
+        com_rows: list[RecurringCommitment],
+        liab_responses: list,
+    ) -> TwinMonthlyCashflowSummary:
+        today = date.today()
+        period_start = today.replace(day=1)
+        summary = self._finance_svc.get_transactions_summary(
+            user_id, date_from=period_start, date_to=today
+        )
+
+        # Essential vs discretionary split for observed current-month transactions
+        split_row = self._session.execute(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Transaction.transaction_type.in_(
+                                    ("essential_expense", "recurring_commitment")
+                                ),
+                                Transaction.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                Transaction.transaction_type == "discretionary_expense",
+                                Transaction.amount,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            ).where(
+                Transaction.user_id == user_id,
+                Transaction.archived_at.is_(None),
+                Transaction.provenance != "simulated",
+                Transaction.transaction_date >= period_start,
+                Transaction.transaction_date <= today,
+            )
+        ).one()
+
+        has_observed = summary.transaction_count > 0
+        actual_income = summary.received_income if has_observed else None
+        actual_expenditure = (
+            round_money(summary.consumption_expenditure + summary.interest_expenditure)
+            if has_observed
+            else None
+        )
+        essential_expenses = round_money(Decimal(split_row[0])) if has_observed else None
+        discretionary_expenses = round_money(Decimal(split_row[1])) if has_observed else None
+        interest_expenditure = summary.interest_expenditure if has_observed else None
+        monthly_surplus = (
+            round_money(actual_income - actual_expenditure)
+            if actual_income is not None and actual_expenditure is not None
+            else None
+        )
+
+        expected_income = round_money(
+            sum(
+                (
+                    i.expected_net_amount * FREQUENCY_TO_MONTHLY[i.payment_frequency]
+                    for i in inc_rows
+                    if i.status == "active" and i.payment_frequency in FREQUENCY_TO_MONTHLY
+                ),
+                Decimal("0.00"),
+            )
+        )
+        expected_commitments = round_money(
+            sum(
+                (
+                    c.amount * FREQUENCY_TO_MONTHLY[c.frequency]
+                    for c in com_rows
+                    if c.status == "active" and c.frequency in FREQUENCY_TO_MONTHLY
+                ),
+                Decimal("0.00"),
+            )
+        )
+        monthly_debt_emi = round_money(
+            sum(
+                (
+                    liab.emi_amount
+                    for liab in liab_responses
+                    if liab.status == "active" and liab.emi_amount is not None
+                ),
+                Decimal("0.00"),
+            )
+        )
+
+        return TwinMonthlyCashflowSummary(
+            period_start=period_start,
+            period_end=today,
+            actual_income=actual_income,
+            expected_income=expected_income,
+            actual_expenditure=actual_expenditure,
+            essential_expenses=essential_expenses,
+            discretionary_expenses=discretionary_expenses,
+            interest_expenditure=interest_expenditure,
+            expected_commitments=expected_commitments,
+            monthly_debt_emi=monthly_debt_emi,
+            monthly_surplus=monthly_surplus,
+            excluded_transfers=summary.internal_transfers,
+            excluded_investments=summary.investment_contributions,
+            excluded_debt_principal=summary.debt_principal_repayments,
+        )
+
+    def _compute_health_indicators(
+        self,
+        user_id: UUID,
+        pos: dict,
+        cashflow: TwinMonthlyCashflowSummary,
+        goal_resps: list,
+    ) -> list[TwinHealthIndicator]:
+        prefs = self._session.scalar(
+            select(UserPreference).where(UserPreference.user_id == user_id)
+        )
+        target_emergency_months = Decimal(prefs.emergency_fund_months if prefs else 6)
+
+        indicators: list[TwinHealthIndicator] = []
+
+        # 1. Savings Rate
+        if (
+            cashflow.actual_income is not None
+            and cashflow.actual_income > 0
+            and cashflow.monthly_surplus is not None
+        ):
+            sr = round_money((cashflow.monthly_surplus / cashflow.actual_income) * Decimal("100"))
+            sr_status = "good" if sr >= 20 else ("moderate" if sr >= 10 else "attention")
+            indicators.append(
+                TwinHealthIndicator(
+                    key="savings_rate",
+                    label="Savings Rate",
+                    value=sr,
+                    unit="percent",
+                    status=sr_status,
+                    explanation="Observed current-month surplus divided by received income.",
+                )
+            )
+        else:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="savings_rate",
+                    label="Savings Rate",
+                    value=None,
+                    unit="percent",
+                    status="unavailable",
+                    unavailable_reason="No observed income recorded in the current month.",
+                    explanation="Observed current-month surplus divided by received income.",
+                )
+            )
+
+        # 2. Emergency Fund Coverage
+        expense_baseline: Decimal | None = None
+        if cashflow.actual_expenditure is not None and cashflow.actual_expenditure > 0:
+            expense_baseline = cashflow.actual_expenditure
+        elif cashflow.expected_commitments > 0:
+            expense_baseline = cashflow.expected_commitments
+
+        if pos["has_cash_account_snapshot"] and expense_baseline is not None and expense_baseline > 0:
+            efc = round_money(pos["available_cash"] / expense_baseline)
+            efc_status = (
+                "good"
+                if efc >= target_emergency_months
+                else ("moderate" if efc >= target_emergency_months / Decimal("2") else "attention")
+            )
+            indicators.append(
+                TwinHealthIndicator(
+                    key="emergency_fund_coverage",
+                    label="Emergency Fund Coverage",
+                    value=efc,
+                    unit="months",
+                    status=efc_status,
+                    explanation=(
+                        f"Unreserved cash divided by monthly expense baseline (target: {target_emergency_months} months)."
+                    ),
+                )
+            )
+        else:
+            reason = (
+                "No cash or bank account balance snapshots recorded."
+                if not pos["has_cash_account_snapshot"]
+                else "No observed monthly expenses or active commitments to establish a baseline."
+            )
+            indicators.append(
+                TwinHealthIndicator(
+                    key="emergency_fund_coverage",
+                    label="Emergency Fund Coverage",
+                    value=None,
+                    unit="months",
+                    status="unavailable",
+                    unavailable_reason=reason,
+                    explanation="Unreserved cash divided by monthly expense baseline.",
+                )
+            )
+
+        # 3. Debt-to-Income Ratio
+        income_baseline: Decimal | None = None
+        if cashflow.actual_income is not None and cashflow.actual_income > 0:
+            income_baseline = cashflow.actual_income
+        elif cashflow.expected_income > 0:
+            income_baseline = cashflow.expected_income
+
+        active_liabs = [liab for liab in pos["liab_responses"] if liab.status == "active"]
+        missing_emi = any(liab.emi_amount is None for liab in active_liabs)
+        if income_baseline is None:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="debt_to_income_ratio",
+                    label="Debt-to-Income Ratio",
+                    value=None,
+                    unit="percent",
+                    status="unavailable",
+                    unavailable_reason="No observed or expected monthly income available.",
+                    explanation="Monthly debt EMI obligations divided by monthly income.",
+                )
+            )
+        elif active_liabs and missing_emi and cashflow.monthly_debt_emi == 0:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="debt_to_income_ratio",
+                    label="Debt-to-Income Ratio",
+                    value=None,
+                    unit="percent",
+                    status="unavailable",
+                    unavailable_reason="Active liabilities are missing monthly EMI amounts.",
+                    explanation="Monthly debt EMI obligations divided by monthly income.",
+                )
+            )
+        else:
+            dti = round_money((cashflow.monthly_debt_emi / income_baseline) * Decimal("100"))
+            dti_status = "good" if dti <= 20 else ("moderate" if dti <= 36 else "attention")
+            indicators.append(
+                TwinHealthIndicator(
+                    key="debt_to_income_ratio",
+                    label="Debt-to-Income Ratio",
+                    value=dti,
+                    unit="percent",
+                    status=dti_status,
+                    explanation="Monthly debt EMI obligations divided by monthly income.",
+                )
+            )
+
+        # 4. Debt-to-Asset Ratio
+        if pos["total_assets"] > 0:
+            dta = round_money((pos["total_liabilities"] / pos["total_assets"]) * Decimal("100"))
+            dta_status = "good" if dta <= 30 else ("moderate" if dta <= 60 else "attention")
+            indicators.append(
+                TwinHealthIndicator(
+                    key="debt_to_asset_ratio",
+                    label="Debt-to-Asset Ratio",
+                    value=dta,
+                    unit="percent",
+                    status=dta_status,
+                    explanation="Total recorded liabilities divided by total recorded assets.",
+                )
+            )
+        else:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="debt_to_asset_ratio",
+                    label="Debt-to-Asset Ratio",
+                    value=None,
+                    unit="percent",
+                    status="unavailable",
+                    unavailable_reason="Total recorded assets must be greater than zero.",
+                    explanation="Total recorded liabilities divided by total recorded assets.",
+                )
+            )
+
+        # 5. Goal Progress
+        active_goals = [g for g in goal_resps if g.status == "active"]
+        if active_goals:
+            gp = round_money(
+                sum((g.completion_percentage for g in active_goals), Decimal("0.00"))
+                / Decimal(len(active_goals))
+            )
+            gp_status = "good" if gp >= 50 else ("moderate" if gp >= 20 else "attention")
+            indicators.append(
+                TwinHealthIndicator(
+                    key="goal_progress",
+                    label="Goal Progress",
+                    value=gp,
+                    unit="percent",
+                    status=gp_status,
+                    explanation="Average funding completion across active financial goals.",
+                )
+            )
+        else:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="goal_progress",
+                    label="Goal Progress",
+                    value=None,
+                    unit="percent",
+                    status="unavailable",
+                    unavailable_reason="No active financial goals created.",
+                    explanation="Average funding completion across active financial goals.",
+                )
+            )
+
+        # 6. Available Unreserved Cash
+        if pos["has_cash_account_snapshot"]:
+            cash_status = "good" if pos["available_cash"] > 0 else "attention"
+            indicators.append(
+                TwinHealthIndicator(
+                    key="available_unreserved_cash",
+                    label="Available Unreserved Cash",
+                    value=pos["available_cash"],
+                    unit="currency",
+                    status=cash_status,
+                    explanation="Liquid cash across bank/cash accounts minus goal and tax reserves.",
+                )
+            )
+        else:
+            indicators.append(
+                TwinHealthIndicator(
+                    key="available_unreserved_cash",
+                    label="Available Unreserved Cash",
+                    value=None,
+                    unit="currency",
+                    status="unavailable",
+                    unavailable_reason="No cash or bank account balance snapshots recorded.",
+                    explanation="Liquid cash across bank/cash accounts minus goal and tax reserves.",
+                )
+            )
+
+        return indicators
+
     def get_financial_twin_state(self, user_id: UUID) -> FinancialTwinStateResponse:
         pos = self._compute_position_totals(user_id)
         inc_rows = list(
@@ -338,20 +808,37 @@ class IntelligenceService:
             )
         )
         goal_rows, _ = self._twin_repo.list_goals(user_id, offset=0, limit=100)
+        goal_resps = [self._twin_svc._to_goal_response(user_id, g) for g in goal_rows]
+
+        monthly_cashflow = self._compute_monthly_cashflow(
+            user_id, inc_rows, com_rows, pos["liab_responses"]
+        )
+        health_indicators = self._compute_health_indicators(
+            user_id, pos, monthly_cashflow, goal_resps
+        )
+        monthly_trends = self._compute_monthly_trends(user_id)
+
         return FinancialTwinStateResponse(
             accounts=pos["account_responses"],
             assets=pos["asset_responses"],
             liabilities=pos["liab_responses"],
             income_sources=[IncomeSourceResponse.model_validate(i) for i in inc_rows],
             recurring_commitments=[CommitmentResponse.model_validate(c) for c in com_rows],
-            goals=[self._twin_svc._to_goal_response(user_id, g) for g in goal_rows],
+            goals=goal_resps,
             recorded_total_assets=pos["total_assets"],
             recorded_total_liabilities=pos["total_liabilities"],
             recorded_net_worth=pos["net_worth"],
             available_cash=pos["available_cash"],
+            available_unreserved_cash=pos["available_cash"],
             reserved_cash=pos["reserved_cash"],
+            liquid_assets=pos["liquid_assets"],
+            illiquid_assets=pos["illiquid_assets"],
+            asset_allocation=pos["asset_allocation"],
+            monthly_cashflow=monthly_cashflow,
+            health_indicators=health_indicators,
+            monthly_trends=monthly_trends,
             data_coverage_notes=[
-                "Authoritative totals exclude simulated records and account-backed duplicates."
+                "Authoritative totals exclude simulated records, account-backed duplicates, internal transfers, investment allocations, credit card repayments, and debt principal."
             ],
             missing_or_stale_info=pos["missing_info"],
             as_of=datetime.now(UTC),
@@ -365,10 +852,12 @@ class IntelligenceService:
                 .order_by(FinancialSnapshot.snapshot_date.asc(), FinancialSnapshot.id.asc())
             )
         )
+        monthly_trends = self._compute_monthly_trends(user_id)
         return NetWorthHistoryResponse(
             snapshots=[NetWorthSnapshotItem.model_validate(s) for s in snaps],
+            monthly_trends=monthly_trends,
             missing_periods_note=(
-                "Only persisted snapshots are returned; missing periods are not interpolated or fabricated."
+                "Only persisted snapshots and observed transaction months are returned; missing periods are not interpolated or fabricated."
             ),
         )
 

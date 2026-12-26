@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ChevronDown,
@@ -7,6 +7,16 @@ import {
   Target,
   Upload,
 } from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { formatApiErrorMessage } from '@/api/errors';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { Dialog } from '@/components/shared/Dialog';
@@ -42,6 +52,8 @@ export function FinancialTwinPage() {
     assetsLiabilities,
     goals,
     twinState,
+    netWorthHistory,
+    netWorthMissingNote,
     twinPosition,
     twinLoading,
     twinError,
@@ -56,6 +68,26 @@ export function FinancialTwinPage() {
   useEffect(() => {
     void loadTwinData();
   }, [loadTwinData]);
+
+  const trendChartData = useMemo(
+    () =>
+      (twinState?.monthly_trends ?? []).map((pt) => ({
+        period: pt.period,
+        income: Number(pt.received_income),
+        expenditure: Number(pt.consumption_expenditure) + Number(pt.interest_expenditure),
+        savings: Number(pt.savings_amount),
+      })),
+    [twinState?.monthly_trends],
+  );
+
+  const liquidAssetsMinor = useMemo(
+    () => Math.round(Number(twinState?.liquid_assets ?? 0) * 100),
+    [twinState?.liquid_assets],
+  );
+  const illiquidAssetsMinor = useMemo(
+    () => Math.round(Number(twinState?.illiquid_assets ?? 0) * 100),
+    [twinState?.illiquid_assets],
+  );
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -249,6 +281,7 @@ export function FinancialTwinPage() {
               label="Total Assets (incl. cash)"
               amountMinor={twinPosition.totalAssetsMinor}
               provenance="observed"
+              footnote={`Liquid: ₹${(liquidAssetsMinor / 100).toLocaleString('en-IN')} · Illiquid: ₹${(illiquidAssetsMinor / 100).toLocaleString('en-IN')}`}
             />
             <FinancialMetricCard
               label="Total Liabilities"
@@ -256,10 +289,10 @@ export function FinancialTwinPage() {
               provenance="observed"
             />
             <FinancialMetricCard
-              label="Available Cash"
+              label="Available Unreserved Cash"
               amountMinor={twinPosition.availableCashMinor}
               provenance="calculated"
-              footnote={`Reserved for goals: ₹${(
+              footnote={`Reserved for goals & tax: ₹${(
                 twinPosition.reservedCashMinor / 100
               ).toLocaleString('en-IN')}`}
             />
@@ -273,6 +306,248 @@ export function FinancialTwinPage() {
                   <li key={note}>{note}</li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+
+          {/* Monthly Cashflow & Financial Health Indicators */}
+          {twinState ? (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <section className="rounded-lg border border-border bg-surface p-5 shadow-xs lg:col-span-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-semibold text-text-primary">
+                      Monthly Cashflow Position
+                    </h2>
+                    <p className="text-xs text-text-secondary">
+                      {formatShortDate(twinState.monthly_cashflow.period_start)} –{' '}
+                      {formatShortDate(twinState.monthly_cashflow.period_end)} · Excludes transfers,
+                      investments &amp; loan principal
+                    </p>
+                  </div>
+                </div>
+                <dl className="divide-y divide-border text-xs">
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-text-secondary">Actual Income (observed)</dt>
+                    <dd className="font-semibold tabular-nums text-positive">
+                      {twinState.monthly_cashflow.actual_income !== null
+                        ? `₹${Number(twinState.monthly_cashflow.actual_income).toLocaleString('en-IN')}`
+                        : 'Unavailable'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-text-secondary">Expected Monthly Income</dt>
+                    <dd className="font-medium tabular-nums text-text-primary">
+                      ₹{Number(twinState.monthly_cashflow.expected_income).toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-text-secondary">Actual Expenditure (observed)</dt>
+                    <dd className="font-semibold tabular-nums text-text-primary">
+                      {twinState.monthly_cashflow.actual_expenditure !== null
+                        ? `₹${Number(twinState.monthly_cashflow.actual_expenditure).toLocaleString('en-IN')}`
+                        : 'Unavailable'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2 pl-3 text-[11px]">
+                    <dt className="text-text-secondary">Essential / Commitments</dt>
+                    <dd className="tabular-nums text-text-secondary">
+                      {twinState.monthly_cashflow.essential_expenses !== null
+                        ? `₹${Number(twinState.monthly_cashflow.essential_expenses).toLocaleString('en-IN')}`
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2 pl-3 text-[11px]">
+                    <dt className="text-text-secondary">Discretionary</dt>
+                    <dd className="tabular-nums text-text-secondary">
+                      {twinState.monthly_cashflow.discretionary_expenses !== null
+                        ? `₹${Number(twinState.monthly_cashflow.discretionary_expenses).toLocaleString('en-IN')}`
+                        : '—'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <dt className="text-text-secondary">Scheduled Commitments &amp; EMIs</dt>
+                    <dd className="font-medium tabular-nums text-text-primary">
+                      ₹
+                      {(
+                        Number(twinState.monthly_cashflow.expected_commitments) +
+                        Number(twinState.monthly_cashflow.monthly_debt_emi)
+                      ).toLocaleString('en-IN')}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between pt-3">
+                    <dt className="font-semibold text-text-primary">Monthly Surplus</dt>
+                    <dd
+                      className={`font-semibold tabular-nums ${
+                        twinState.monthly_cashflow.monthly_surplus === null
+                          ? 'text-text-secondary'
+                          : Number(twinState.monthly_cashflow.monthly_surplus) >= 0
+                            ? 'text-positive'
+                            : 'text-negative'
+                      }`}
+                    >
+                      {twinState.monthly_cashflow.monthly_surplus !== null
+                        ? `₹${Number(twinState.monthly_cashflow.monthly_surplus).toLocaleString('en-IN')}`
+                        : 'Unavailable'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="rounded-lg border border-border bg-surface p-5 shadow-xs lg:col-span-7">
+                <div className="mb-3">
+                  <h2 className="text-base font-semibold text-text-primary">
+                    Financial Health Indicators
+                  </h2>
+                  <p className="text-xs text-text-secondary">
+                    Computed from verified balances, cashflow, liabilities, and goals. Missing
+                    inputs are marked unavailable rather than estimated.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {twinState.health_indicators.map((ind) => {
+                    const tone =
+                      ind.status === 'good'
+                        ? 'positive'
+                        : ind.status === 'moderate'
+                          ? 'warning'
+                          : ind.status === 'attention'
+                            ? 'negative'
+                            : 'neutral';
+                    const formattedValue =
+                      ind.value === null
+                        ? 'Unavailable'
+                        : ind.unit === 'currency'
+                          ? `₹${Number(ind.value).toLocaleString('en-IN')}`
+                          : ind.unit === 'months'
+                            ? `${Number(ind.value).toFixed(1)} mo`
+                            : `${Number(ind.value).toFixed(1)}%`;
+                    return (
+                      <div
+                        key={ind.key}
+                        className="rounded-md border border-border bg-surface-subtle/40 p-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-medium text-text-secondary">{ind.label}</span>
+                          <FinancialStatusIndicator
+                            label={ind.status}
+                            tone={tone}
+                          />
+                        </div>
+                        <p className="mt-1.5 text-lg font-semibold tabular-nums text-text-primary">
+                          {formattedValue}
+                        </p>
+                        <p className="mt-1 text-[11px] text-text-secondary">
+                          {ind.unavailable_reason ?? ind.explanation}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          ) : null}
+
+          {/* Asset Allocation & Financial Trends */}
+          {twinState ? (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <section className="rounded-lg border border-border bg-surface p-5 shadow-xs lg:col-span-5">
+                <div className="mb-3">
+                  <h2 className="text-base font-semibold text-text-primary">Asset Allocation</h2>
+                  <p className="text-xs text-text-secondary">
+                    Liquid vs illiquid distribution across accounts and non-linked assets.
+                  </p>
+                </div>
+                {twinState.asset_allocation.length === 0 ? (
+                  <EmptyState
+                    title="No asset allocation yet"
+                    description="Add accounts or declare assets with valuations to see your allocation."
+                  />
+                ) : (
+                  <ul className="space-y-3">
+                    {twinState.asset_allocation.map((item) => (
+                      <li key={`${item.category}-${item.liquidity}`} className="text-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-text-primary">{item.category}</span>
+                            <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] uppercase text-text-secondary">
+                              {item.liquidity}
+                            </span>
+                          </div>
+                          <span className="font-semibold tabular-nums text-text-primary">
+                            ₹{Number(item.amount).toLocaleString('en-IN')} ({Number(item.percentage).toFixed(1)}%)
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-surface-subtle">
+                          <div
+                            className="h-full bg-accent"
+                            style={{ width: `${Math.min(100, Number(item.percentage))}%` }}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className="rounded-lg border border-border bg-surface p-5 shadow-xs lg:col-span-7">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-text-primary">
+                      Financial Trends
+                    </h2>
+                    <p className="text-xs text-text-secondary">
+                      Observed monthly income, expenditure, and savings from PostgreSQL ledger.
+                    </p>
+                  </div>
+                  {netWorthHistory.length > 0 && (
+                    <span className="text-[11px] text-text-secondary">
+                      {netWorthHistory.length} persisted net-worth snapshot(s)
+                    </span>
+                  )}
+                </div>
+                {trendChartData.length === 0 ? (
+                  <EmptyState
+                    title="No historical transaction trends yet"
+                    description={
+                      netWorthMissingNote ||
+                      'Record or import transactions to populate monthly income, expenditure, and savings trends.'
+                    }
+                  />
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart data={trendChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
+                        <XAxis dataKey="period" tick={{ fontSize: 11 }} />
+                        <YAxis
+                          tick={{ fontSize: 11 }}
+                          tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`}
+                        />
+                        <Tooltip
+                          formatter={(value: number) =>
+                            `₹${Number(value).toLocaleString('en-IN')}`
+                          }
+                        />
+                        <Bar dataKey="income" name="Income" fill="#176B5B" radius={[4, 4, 0, 0]} />
+                        <Bar
+                          dataKey="expenditure"
+                          name="Expenditure"
+                          fill="#B45309"
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="savings"
+                          name="Savings"
+                          stroke="#182230"
+                          strokeWidth={2}
+                          dot={{ r: 3 }}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </section>
             </div>
           ) : null}
 
