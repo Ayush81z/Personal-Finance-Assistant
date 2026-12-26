@@ -1,0 +1,114 @@
+x-airflow-common: &airflow-common
+  build:
+    context: ../..
+    dockerfile: infra/airflow/Dockerfile
+  env_file:
+    - .env
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_PG_USER:-airflow}:${AIRFLOW_PG_PASSWORD:-airflow}@airflow-postgres:5432/${AIRFLOW_PG_DB:-airflow}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-fiscally-local-airflow-jwt-secret-key-change-me}
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_ADMIN_USER:-airflow}:admin
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/fiscally/storage/.airflow_simple_auth_passwords.json
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW_API_BASE_URL: http://airflow-apiserver:8080
+    PYTHONPATH: /opt/fiscally/backend
+    LOCAL_STORAGE_ROOT: /opt/fiscally/storage
+    SPARK_EVENT_LOG_ENABLED: "true"
+    SPARK_EVENT_LOG_DIR: /opt/fiscally/storage/spark-events
+    ETL_ARTIFACTS_ROOT: /opt/fiscally/storage/etl-artifacts
+    SPARK_MASTER: local[2]
+    SPARK_DRIVER_MEMORY: 1g
+    SPARK_SHUFFLE_PARTITIONS: "4"
+    OCR_ENABLED: "true"
+  volumes:
+    - ../../backend:/opt/fiscally/backend
+    - ../../backend/storage:/opt/fiscally/storage
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+  depends_on:
+    airflow-postgres:
+      condition: service_healthy
+
+services:
+  airflow-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${AIRFLOW_PG_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_PG_PASSWORD:-airflow}
+      POSTGRES_DB: ${AIRFLOW_PG_DB:-airflow}
+    volumes:
+      - airflow-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AIRFLOW_PG_USER:-airflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/fiscally/storage/spark-events /opt/fiscally/storage/etl-artifacts /opt/fiscally/storage/raw &&
+        echo '{"airflow": "airflow"}' > /opt/fiscally/storage/.airflow_simple_auth_passwords.json &&
+        airflow db migrate &&
+        airflow pools set spark_etl_pool 1 "Limit concurrent PySpark ETL jobs to 1"
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/api/v2/version || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1536m
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    mem_limit: 2048m
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    mem_limit: 768m
+
+  spark-history-server:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/fiscally/storage/spark-events &&
+        SPARK_HOME=$(/opt/fiscally/venv/bin/python -c "import pyspark, os; print(os.path.dirname(pyspark.__file__))") &&
+        java -cp "$$SPARK_HOME/jars/*" \
+          -Dspark.history.fs.logDirectory=file:///opt/fiscally/storage/spark-events \
+          -Dspark.history.ui.port=18080 \
+          org.apache.spark.deploy.history.HistoryServer
+    ports:
+      - "18080:18080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    mem_limit: 1024m
+
+volumes:
+  airflow-pg-data:

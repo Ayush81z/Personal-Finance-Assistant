@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, Edit2, Link2, Plus, Trash2, Upload } from 'lucide-react';
+import { Archive, Download, Edit2, ExternalLink, Link2, Plus, Trash2, Upload } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
-import type { BackendRecordLinkType, DocumentLinkResponse } from '@/api/types';
+import type { BackendRecordLinkType, DocumentLinkResponse, DocumentStatusResponse } from '@/api/types';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { Drawer } from '@/components/shared/Dialog';
 import { FilterControl } from '@/components/shared/FilterControl';
@@ -42,7 +43,9 @@ export function DocumentsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [uploadOpen, setUploadOpen] = useState(false);
 
+  const navigate = useNavigate();
   const [selectedDoc, setSelectedDoc] = useState<FinancialDocument | null>(null);
+  const [docStatus, setDocStatus] = useState<DocumentStatusResponse | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState<DocumentCategory>('other');
   const [links, setLinks] = useState<DocumentLinkResponse[]>([]);
@@ -64,17 +67,40 @@ export function DocumentsPage() {
 
   const openInspector = async (doc: FinancialDocument) => {
     setSelectedDoc(doc);
+    setDocStatus(null);
     setEditTitle(doc.title);
     setEditCategory(doc.category);
     setLinks([]);
     setLinksLoading(true);
     try {
-      const res = await documentsApi.listLinks(doc.id);
+      const [res, st] = await Promise.all([
+        documentsApi.listLinks(doc.id),
+        documentsApi.getStatus(doc.id).catch(() => null),
+      ]);
       setLinks(res);
+      setDocStatus(st);
     } catch {
       setLinks([]);
     } finally {
       setLinksLoading(false);
+    }
+  };
+
+  const handleDownload = async (doc: FinancialDocument) => {
+    try {
+      const blob = await documentsApi.downloadBlob(doc.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.title;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      pushToast({
+        title: 'Download failed',
+        description: formatApiErrorMessage(err, 'Unable to download document.'),
+        tone: 'negative',
+      });
     }
   };
 
@@ -316,9 +342,31 @@ export function DocumentsPage() {
                   ))}
                 </select>
               </div>
-              <Button type="submit" size="sm" disabled={savingMeta}>
-                {savingMeta ? 'Saving...' : 'Save metadata'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" size="sm" disabled={savingMeta}>
+                  {savingMeta ? 'Saving...' : 'Save metadata'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleDownload(selectedDoc)}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Download
+                </Button>
+                {docStatus?.latest_import_batch_id && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => navigate(`/imports/${docStatus.latest_import_batch_id}/review`)}
+                  >
+                    <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    Import Review ({docStatus.latest_import_status ?? 'open'})
+                  </Button>
+                )}
+              </div>
             </form>
 
             <div className="border-t border-border pt-4">

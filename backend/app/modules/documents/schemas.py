@@ -32,14 +32,45 @@ class DocumentResponse(BaseModel):
     original_filename: str
     document_type: str
     mime_type: str | None = None
+    file_extension: str | None = None
     file_size: int
     file_checksum: str | None = None
+    storage_provider: str = "local"
     storage_reference: str | None = None
+    financial_period: str | None = None
+    data_source_id: UUID | None = None
+    account_id: UUID | None = None
     period_start: date | None = None
     period_end: date | None = None
+    processing_status: str = "pending_extraction"
     verification_status: str
     uploaded_at: datetime
     archived_at: datetime | None = None
+
+
+class DocumentUploadResponse(BaseModel):
+    document_id: UUID
+    import_batch_id: UUID | None = None
+    original_filename: str
+    file_size: int
+    document_category: str
+    mime_type: str | None = None
+    file_extension: str | None = None
+    file_checksum: str
+    processing_status: str
+    verification_status: str
+    uploaded_at: datetime
+    is_duplicate: bool = False
+
+
+class DocumentStatusResponse(BaseModel):
+    document_id: UUID
+    processing_status: str
+    verification_status: str
+    is_archived: bool
+    latest_import_batch_id: UUID | None = None
+    latest_import_status: str | None = None
+    uploaded_at: datetime
 
 
 class DocumentLinkCreate(BaseModel):
@@ -88,9 +119,12 @@ class ImportBatchResponse(BaseModel):
 
     id: UUID
     user_id: UUID
-    source_id: UUID
+    source_id: UUID | None = None
     document_id: UUID | None = None
+    import_type: str = "document_upload"
     processing_status: str
+    airflow_dag_run_id: str | None = None
+    dispatch_status: str = "pending_dispatch"
     total_records: int
     accepted_records: int
     duplicate_records: int

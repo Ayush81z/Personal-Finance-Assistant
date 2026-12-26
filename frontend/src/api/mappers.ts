@@ -37,8 +37,9 @@ import type {
  * Converts a backend decimal string (e.g. "165000.50") to integer minor units (16500050)
  * using exact string arithmetic rather than floating-point multiplication.
  */
-export function decimalStringToMinor(value: string): number {
-  const trimmed = value.trim();
+export function decimalStringToMinor(value: string | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  const trimmed = String(value).trim();
   if (!trimmed) return 0;
   const negative = trimmed.startsWith('-');
   const unsigned = negative || trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
@@ -348,7 +349,7 @@ export function mapGoal(dto: GoalResponse): FinancialGoal {
     id: dto.id,
     title: dto.goal_name,
     targetAmountMinor: decimalStringToMinor(dto.target_amount),
-    currentAmountMinor: decimalStringToMinor(dto.allocated_amount),
+    currentAmountMinor: decimalStringToMinor(dto.funded_amount),
     targetDate: dto.target_date,
     currency: 'INR',
     priority: dto.priority === 'high' ? 'High' : 'Medium',
@@ -429,8 +430,8 @@ export function mapImportBatch(dto: ImportBatchResponse): ImportJob {
     documentId: dto.document_id ?? undefined,
     fileName: dto.document_id ? `Document ${dto.document_id.slice(0, 8)}` : 'Import Batch',
     documentCategory: 'bank_statement',
-    sourceId: dto.source_id,
-    sourceName: `Source ${dto.source_id.slice(0, 8)}`,
+    sourceId: dto.source_id ?? '',
+    sourceName: dto.source_id ? `Source ${dto.source_id.slice(0, 8)}` : 'Direct Upload',
     startedAt: dto.started_at,
     recordsParsed: dto.total_records,
     acceptedRecords: dto.accepted_records,

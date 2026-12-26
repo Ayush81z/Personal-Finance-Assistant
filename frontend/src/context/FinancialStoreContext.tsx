@@ -580,13 +580,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       try {
         const range = getOverviewPeriodDateRange(financialYear, period);
         const fyRange = getFinancialYearDateRange(financialYear);
-        const [summary, cashflow, twin, txns, docs, sources] = await Promise.all([
+        const [summary, cashflow, twin, txns, catList] = await Promise.all([
           overviewApi.getSummary({ start_date: range.startDate, end_date: range.endDate }),
           cashflowApi.getSummary({ start_date: fyRange.startDate, end_date: fyRange.endDate }),
           twinApi.getState(),
           transactionsApi.list({ page: 1, page_size: 8, sort_by: 'transaction_date', sort_order: 'desc' }),
-          documentsApi.list({ page: 1, page_size: 50 }),
-          sourcesApi.list({ page: 1, page_size: 50 }),
+          categoriesApi.list(),
         ]);
 
         setOverviewSummary(summary);
@@ -597,7 +596,6 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         const accountMap = new Map(mappedAccounts.map((a) => [a.id, a]));
         setAccounts(mappedAccounts);
 
-        const catList = await categoriesApi.list();
         const safeCats = Array.isArray(catList) ? catList : [];
         setCategories(safeCats);
         const catMap = new Map(safeCats.map((c) => [c.id, c]));
@@ -625,8 +623,6 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
           ...twin.liabilities.map(mapLiability),
         ]);
         setGoals(twin.goals.map(mapGoal));
-        setDocuments(docs.items.map(mapDocument));
-        setDataSources(sources.items.map(mapDataSource));
       } catch (err) {
         setOverviewError(formatApiErrorMessage(err, 'Unable to load financial overview.'));
       } finally {
@@ -772,12 +768,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
   }, [authStatus]);
 
   const invalidateAfterTransactionMutation = useCallback(async () => {
-    await Promise.allSettled([
-      loadTransactionsData(lastTxnParamsRef.current),
-      loadOverviewData(lastOverviewPeriodRef.current),
-      loadTwinData(),
-    ]);
-  }, [loadOverviewData, loadTransactionsData, loadTwinData]);
+    void loadTransactionsData(lastTxnParamsRef.current);
+    void loadTwinData();
+    if (overviewSummary) {
+      void loadOverviewData(lastOverviewPeriodRef.current);
+    }
+  }, [loadOverviewData, loadTransactionsData, loadTwinData, overviewSummary]);
 
   const twinPosition = useMemo<TwinPositionSummary>(() => {
     if (twinState) {
@@ -1110,23 +1106,27 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         opening_balance: minorToDecimalString(account.balanceMinor),
         opening_balance_date: account.balanceDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
-      return mapAccount(created);
+      const mapped = mapAccount(created);
+      setAccounts((prev) => [mapped, ...prev]);
+      void loadTwinData();
+      return mapped;
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const updateAccount = useCallback(
     async (id: string, patch: Partial<Omit<FinancialAccount, 'id'>>) => {
-      await accountsApi.update(id, {
+      const updated = await accountsApi.update(id, {
         account_name: patch.name,
         institution_name: patch.institution,
         account_type: patch.accountType as BackendAccountType | undefined,
         masked_account_number: patch.maskedNumber,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      const mapped = mapAccount(updated);
+      setAccounts((prev) => prev.map((a) => (a.id === id ? mapped : a)));
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const recordAccountBalance = useCallback(
@@ -1135,17 +1135,18 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         balance: minorToDecimalString(balanceMinor),
         balance_date: balanceDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const archiveAccount = useCallback(
     async (id: string) => {
       await accountsApi.archive(id);
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const addAssetOrLiability = useCallback(
@@ -1160,8 +1161,10 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
           initial_estimated_value: minorToDecimalString(item.amountMinor),
           initial_valuation_date: item.valuationDate,
         });
-        await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
-        return mapAsset(created);
+        const mapped = mapAsset(created);
+        setAssetsLiabilities((prev) => [mapped, ...prev]);
+        void loadTwinData();
+        return mapped;
       }
       const created = await liabilitiesApi.create({
         liability_name: item.name,
@@ -1173,10 +1176,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         initial_outstanding_principal: minorToDecimalString(item.amountMinor),
         initial_balance_date: item.valuationDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
-      return mapLiability(created);
+      const mapped = mapLiability(created);
+      setAssetsLiabilities((prev) => [mapped, ...prev]);
+      void loadTwinData();
+      return mapped;
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const updateAssetOrLiability = useCallback(
@@ -1186,14 +1191,16 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       patch: Partial<Omit<AssetLiabilityItem, 'id' | 'kind'>>,
     ) => {
       if (kind === 'asset') {
-        await assetsApi.update(id, {
+        const updated = await assetsApi.update(id, {
           asset_name: patch.name,
           asset_type: patch.category,
           ownership_percentage:
             patch.ownershipPercent !== undefined ? String(patch.ownershipPercent) : undefined,
         });
+        const mapped = mapAsset(updated);
+        setAssetsLiabilities((prev) => prev.map((x) => (x.id === id ? mapped : x)));
       } else {
-        await liabilitiesApi.update(id, {
+        const updated = await liabilitiesApi.update(id, {
           liability_name: patch.name,
           liability_type: patch.category,
           lender: patch.lender,
@@ -1201,10 +1208,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
             patch.interestRatePercent !== undefined ? String(patch.interestRatePercent) : undefined,
           emi_amount: patch.emiMinor !== undefined ? minorToDecimalString(patch.emiMinor) : undefined,
         });
+        const mapped = mapLiability(updated);
+        setAssetsLiabilities((prev) => prev.map((x) => (x.id === id ? mapped : x)));
       }
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const recordAssetValuation = useCallback(
@@ -1213,9 +1222,9 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         estimated_value: minorToDecimalString(estimatedMinor),
         valuation_date: valuationDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const recordLiabilityBalance = useCallback(
@@ -1224,9 +1233,9 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         outstanding_principal: minorToDecimalString(outstandingMinor),
         balance_date: balanceDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const archiveAssetOrLiability = useCallback(
@@ -1236,9 +1245,10 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       } else {
         await liabilitiesApi.archive(id);
       }
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      setAssetsLiabilities((prev) => prev.filter((x) => x.id !== id));
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const addGoal = useCallback(
@@ -1249,15 +1259,17 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         target_date: goal.targetDate,
         priority: goal.priority === 'High' ? 'high' : 'medium',
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
-      return mapGoal(created);
+      const mapped = mapGoal(created);
+      setGoals((prev) => [mapped, ...prev]);
+      void loadTwinData();
+      return mapped;
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const updateGoal = useCallback(
     async (id: string, patch: Partial<Omit<FinancialGoal, 'id'>>) => {
-      await goalsApi.update(id, {
+      const updated = await goalsApi.update(id, {
         goal_name: patch.title,
         target_amount:
           patch.targetAmountMinor !== undefined
@@ -1266,9 +1278,11 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         target_date: patch.targetDate,
         priority: patch.priority ? (patch.priority === 'High' ? 'high' : 'medium') : undefined,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      const mapped = mapGoal(updated);
+      setGoals((prev) => prev.map((g) => (g.id === id ? mapped : g)));
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const allocateGoalFunds = useCallback(
@@ -1278,17 +1292,18 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
         allocated_amount: minorToDecimalString(amountMinor),
         allocation_date: allocationDate,
       });
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const archiveGoal = useCallback(
     async (id: string) => {
       await goalsApi.archive(id);
-      await Promise.allSettled([loadTwinData(), loadOverviewData(lastOverviewPeriodRef.current)]);
+      setGoals((prev) => prev.filter((g) => g.id !== id));
+      void loadTwinData();
     },
-    [loadOverviewData, loadTwinData],
+    [loadTwinData],
   );
 
   const updateDocument = useCallback(

@@ -1,8 +1,10 @@
 from typing import Annotated
 from uuid import UUID
 
+from app.core.config import Settings, get_settings
 from app.core.pagination import PaginatedResponse, PaginationParams
 from app.db.session import get_db
+from app.infrastructure.storage import StorageProvider
 from app.modules.auth.dependencies import get_current_user
 from app.modules.documents.repository import DocumentsRepository
 from app.modules.documents.schemas import (
@@ -12,18 +14,40 @@ from app.modules.documents.schemas import (
     DocumentLinkCreate,
     DocumentLinkResponse,
     DocumentResponse,
+    DocumentStatusResponse,
     DocumentUpdate,
+    DocumentUploadResponse,
     ImportBatchResponse,
     ImportRecordResponse,
 )
 from app.modules.documents.service import DocumentsService
+from app.modules.documents.upload_service import DocumentUploadService, get_storage_provider
 from app.modules.finance.repository import FinanceRepository
 from app.modules.twin.repository import TwinRepository
 from app.modules.users.models import User
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["documents-and-sources"])
+
+
+def _get_storage(settings: Annotated[Settings, Depends(get_settings)]) -> StorageProvider:
+    return get_storage_provider(settings)
+
+
+def _get_upload_service(
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[StorageProvider, Depends(_get_storage)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> DocumentUploadService:
+    return DocumentUploadService(
+        db,
+        DocumentsRepository(db),
+        FinanceRepository(db),
+        storage,
+        settings,
+    )
 
 
 def _get_service(db: Annotated[Session, Depends(get_db)]) -> DocumentsService:
@@ -36,6 +60,34 @@ def _get_service(db: Annotated[Session, Depends(get_db)]) -> DocumentsService:
 
 
 # --- Documents ---
+
+
+@router.post(
+    "/documents/upload",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upload_document(
+    response: Response,
+    current_user: Annotated[User, Depends(get_current_user)],
+    upload_service: Annotated[DocumentUploadService, Depends(_get_upload_service)],
+    file: Annotated[UploadFile, File(...)],
+    document_category: Annotated[str, Form(...)],
+    financial_period: Annotated[str | None, Form()] = None,
+    data_source_id: Annotated[UUID | None, Form()] = None,
+    account_id: Annotated[UUID | None, Form()] = None,
+) -> DocumentUploadResponse:
+    result = upload_service.upload_document(
+        user_id=current_user.id,
+        upload_file=file,
+        document_category=document_category,
+        financial_period=financial_period,
+        data_source_id=data_source_id,
+        account_id=account_id,
+    )
+    if result.is_duplicate:
+        response.status_code = status.HTTP_200_OK
+    return result
 
 
 @router.get("/documents", response_model=PaginatedResponse[DocumentResponse])
@@ -61,6 +113,43 @@ def get_document(
     service: Annotated[DocumentsService, Depends(_get_service)],
 ) -> DocumentResponse:
     return service.get_document(current_user.id, document_id)
+
+
+@router.get("/documents/{document_id}/status", response_model=DocumentStatusResponse)
+def get_document_status(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    upload_service: Annotated[DocumentUploadService, Depends(_get_upload_service)],
+) -> DocumentStatusResponse:
+    return upload_service.get_document_status(current_user.id, document_id)
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    upload_service: Annotated[DocumentUploadService, Depends(_get_upload_service)],
+) -> StreamingResponse:
+    doc, stream, safe_filename = upload_service.open_download_stream(current_user.id, document_id)
+
+    def _iter_chunks():
+        try:
+            while True:
+                chunk = stream.read(64 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            stream.close()
+
+    return StreamingResponse(
+        _iter_chunks(),
+        media_type=doc.mime_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.patch("/documents/{document_id}", response_model=DocumentResponse)
@@ -187,6 +276,16 @@ def get_import(
     service: Annotated[DocumentsService, Depends(_get_service)],
 ) -> ImportBatchResponse:
     return service.get_import(current_user.id, import_id)
+
+
+@router.post("/imports/{import_id}/dispatch", response_model=ImportBatchResponse)
+def dispatch_import(
+    import_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[DocumentsService, Depends(_get_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ImportBatchResponse:
+    return service.dispatch_import(current_user.id, import_id, settings=settings)
 
 
 @router.get("/imports/{import_id}/records", response_model=PaginatedResponse[ImportRecordResponse])

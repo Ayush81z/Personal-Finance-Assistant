@@ -1,9 +1,12 @@
-import { apiRequest } from '@/api/client';
+import { apiRequest, buildUrl, getAccessToken } from '@/api/client';
+import { parseApiErrorResponse } from '@/api/errors';
 import type {
   BackendRecordLinkType,
   DocumentLinkResponse,
   DocumentResponse,
+  DocumentStatusResponse,
   DocumentUpdateRequest,
+  DocumentUploadResponse,
   PaginatedResponse,
 } from '@/api/types';
 
@@ -23,6 +26,72 @@ export const documentsApi = {
 
   get(documentId: string, signal?: AbortSignal) {
     return apiRequest<DocumentResponse>(`/documents/${documentId}`, { signal });
+  },
+
+  getStatus(documentId: string, signal?: AbortSignal) {
+    return apiRequest<DocumentStatusResponse>(`/documents/${documentId}/status`, { signal });
+  },
+
+  uploadWithProgress(
+    payload: {
+      file: File;
+      documentCategory: string;
+      financialPeriod?: string;
+      dataSourceId?: string;
+      accountId?: string;
+    },
+    onProgress?: (percent: number) => void,
+  ): Promise<DocumentUploadResponse> {
+    const formData = new FormData();
+    formData.append('file', payload.file);
+    formData.append('document_category', payload.documentCategory);
+    if (payload.financialPeriod) formData.append('financial_period', payload.financialPeriod);
+    if (payload.dataSourceId) formData.append('data_source_id', payload.dataSourceId);
+    if (payload.accountId) formData.append('account_id', payload.accountId);
+
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', buildUrl('/documents/upload'));
+      xhr.withCredentials = true;
+      const token = getAccessToken();
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        let parsed: unknown;
+        try {
+          parsed = xhr.responseText ? JSON.parse(xhr.responseText) : undefined;
+        } catch {
+          parsed = xhr.responseText;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(parsed as DocumentUploadResponse);
+        } else {
+          reject(parseApiErrorResponse(xhr.status, parsed));
+        }
+      };
+      xhr.onerror = () => {
+        reject(parseApiErrorResponse(0, { message: 'Network error during file upload.' }));
+      };
+      xhr.send(formData);
+    });
+  },
+
+  async downloadBlob(documentId: string): Promise<Blob> {
+    const token = getAccessToken();
+    const res = await fetch(buildUrl(`/documents/${documentId}/download`), {
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw parseApiErrorResponse(res.status, await res.json().catch(() => undefined));
+    }
+    return res.blob();
   },
 
   update(documentId: string, payload: DocumentUpdateRequest) {

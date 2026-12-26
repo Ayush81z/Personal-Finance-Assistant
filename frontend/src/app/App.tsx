@@ -13,6 +13,7 @@ import { DataSourcesPage } from '@/pages/DataSourcesPage';
 import { DocumentsPage } from '@/pages/DocumentsPage';
 import { FinancialTwinPage } from '@/pages/FinancialTwinPage';
 import { ForecastsPage } from '@/pages/ForecastsPage';
+import { ImportReviewPage } from '@/pages/ImportReviewPage';
 import { IncomeExpensesPage } from '@/pages/IncomeExpensesPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { OverviewPage } from '@/pages/OverviewPage';
@@ -51,6 +52,7 @@ function ProtectedAppRoutes() {
         <Route path="/content-studio" element={<ContentStudioPage />} />
         <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/data-sources" element={<DataSourcesPage />} />
+        <Route path="/imports/:importId/review" element={<ImportReviewPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Routes>

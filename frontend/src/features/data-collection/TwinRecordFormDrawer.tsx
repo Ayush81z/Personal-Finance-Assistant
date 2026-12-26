@@ -556,35 +556,24 @@ export function TwinRecordFormDrawer({
                   className="mt-1 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="goal-target" className="block text-xs font-medium text-text-primary">
-                    Target amount (INR)
-                  </label>
-                  <input
-                    id="goal-target"
-                    type="number"
-                    min="1"
-                    required
-                    value={targetRupees}
-                    onChange={(e) => setTargetRupees(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="goal-curr" className="block text-xs font-medium text-text-primary">
-                    Current allocation (INR)
-                  </label>
-                  <input
-                    id="goal-curr"
-                    type="number"
-                    min="0"
-                    required
-                    value={currentRupees}
-                    onChange={(e) => setCurrentRupees(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm tabular-nums"
-                  />
-                </div>
+              <div>
+                <label htmlFor="goal-target" className="block text-xs font-medium text-text-primary">
+                  Target amount (INR)
+                </label>
+                <input
+                  id="goal-target"
+                  type="number"
+                  min="1"
+                  required
+                  value={targetRupees}
+                  onChange={(e) => setTargetRupees(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-md border border-border bg-surface px-3 text-sm tabular-nums"
+                />
+                {!editingGoal && (
+                  <p className="mt-1 text-[11px] text-text-secondary">
+                    After saving, use &ldquo;Allocate funds&rdquo; on the goal card to earmark cash from a specific account.
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>

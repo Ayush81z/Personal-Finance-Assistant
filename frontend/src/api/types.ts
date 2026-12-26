@@ -414,7 +414,8 @@ export interface GoalResponse {
   target_date: string;
   priority: 'high' | 'medium' | 'low';
   status: string;
-  allocated_amount: string;
+  funded_amount: string;
+  remaining_amount: string;
   completion_percentage: string;
   archived_at: string | null;
   created_at: string;
@@ -510,9 +511,13 @@ export interface DataSourceUpdateRequest extends Partial<DataSourceCreateRequest
 export interface ImportBatchResponse {
   id: string;
   user_id: string;
-  source_id: string;
+  source_id: string | null;
   document_id: string | null;
+  import_type?: string;
   processing_status: string;
+  airflow_dag_run_id?: string | null;
+  dispatch_status?: string;
+  review_version?: number;
   total_records: number;
   accepted_records: number;
   duplicate_records: number;
@@ -520,7 +525,198 @@ export interface ImportBatchResponse {
   review_required_records: number;
   started_at: string;
   completed_at: string | null;
+  approved_at?: string | null;
+  reversed_at?: string | null;
   error_summary: string | null;
+}
+
+export interface DocumentUploadResponse {
+  document_id: string;
+  import_batch_id: string | null;
+  original_filename: string;
+  file_size: number;
+  document_category: string;
+  mime_type: string;
+  file_extension: string;
+  file_checksum: string;
+  processing_status: string;
+  verification_status: string;
+  uploaded_at: string;
+  is_duplicate: boolean;
+}
+
+export interface DocumentStatusResponse {
+  document_id: string;
+  processing_status: string;
+  verification_status: string;
+  is_archived: boolean;
+  latest_import_batch_id: string | null;
+  latest_import_status: string | null;
+  uploaded_at: string;
+}
+
+export interface ReconciliationMatchHint {
+  transaction_id: string;
+  match_type: string;
+  confidence: string;
+  description: string;
+  transaction_date: string;
+  amount: string;
+  direction: string;
+  account_id: string;
+}
+
+export interface ImportRecordReviewItem {
+  id: string;
+  import_id: string;
+  source_row_number: number;
+  raw_payload: Record<string, unknown>;
+  transformed_payload: Record<string, unknown> | null;
+  user_corrections: Record<string, unknown> | null;
+  effective_payload: Record<string, unknown>;
+  record_fingerprint: string;
+  validation_status: 'accepted' | 'duplicate' | 'rejected' | 'review_required';
+  validation_errors: { codes?: string[] } | null;
+  matched_transaction_id: string | null;
+  assigned_account_id: string | null;
+  assigned_category_id: string | null;
+  review_decision: 'pending' | 'approved' | 'excluded' | 'matched_existing' | 'loaded' | 'reversed';
+  duplicate_resolution: 'keep_separate' | 'link_existing' | 'skip_duplicate' | 'merge_transfer' | null;
+  loaded_record_type: string | null;
+  loaded_record_id: string | null;
+  review_notes: string | null;
+  reconciliation_matches: ReconciliationMatchHint[];
+}
+
+export interface ImportBatchReviewDetail {
+  id: string;
+  user_id: string;
+  document_id: string | null;
+  document_type: string | null;
+  original_filename: string | null;
+  processing_status: string;
+  review_version: number;
+  total_records: number;
+  accepted_records: number;
+  duplicate_records: number;
+  rejected_records: number;
+  review_required_records: number;
+  reconciliation_status: string;
+  reconciliation_results: Record<string, unknown>;
+  approved_at: string | null;
+  reversed_at: string | null;
+  records: ImportRecordReviewItem[];
+}
+
+export interface ImportPreviewItem {
+  import_record_id: string;
+  source_row_number: number;
+  action: string;
+  target_type: string;
+  description: string | null;
+  amount: string | null;
+  direction: string | null;
+  account_id: string | null;
+  matched_transaction_id: string | null;
+  notes: string | null;
+}
+
+export interface ImportPreviewResponse {
+  import_batch_id: string;
+  review_version: number;
+  document_type: string | null;
+  can_approve: boolean;
+  blocking_reasons: string[];
+  selected_for_import: ImportPreviewItem[];
+  excluded_or_skipped: ImportPreviewItem[];
+  matched_existing: ImportPreviewItem[];
+  unresolved_records: ImportPreviewItem[];
+  expected_financial_impact: Record<string, string | number>;
+  remaining_reconciliation_differences: Record<string, unknown>;
+}
+
+export interface ImportApprovalResponse {
+  import_batch_id: string;
+  audit_id: string;
+  processing_status: string;
+  review_version: number;
+  created_records_count: number;
+  linked_evidence_count: number;
+  expected_impact: Record<string, unknown>;
+  actual_impact: Record<string, unknown>;
+  verification_status: 'verified' | 'discrepancy_detected' | 'not_applicable';
+  verification_report: Record<string, unknown>;
+  approved_at: string;
+}
+
+export interface ImportReversalResponse {
+  import_batch_id: string;
+  audit_id: string;
+  processing_status: string;
+  reversed_records_count: number;
+  unlinked_evidence_count: number;
+  reversed_at: string;
+}
+
+export interface ImportAuditEntryResponse {
+  id: string;
+  import_batch_id: string;
+  review_version: number;
+  action: 'approved' | 'reversed';
+  expected_impact: Record<string, unknown>;
+  actual_impact: Record<string, unknown>;
+  verification_status: string;
+  verification_report: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PipelineStatusResponse {
+  import_batch_id: string;
+  document_id: string | null;
+  processing_status: string;
+  dispatch_status: string;
+  airflow_dag_run_id: string | null;
+  airflow: {
+    available: boolean;
+    dag_run_id?: string;
+    state: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    tasks: Array<{
+      task_id: string;
+      state: string | null;
+      try_number?: number;
+      duration?: number | null;
+      start_date?: string | null;
+      end_date?: string | null;
+    }>;
+  };
+  latest_etl_run: {
+    id: string;
+    processing_status: string;
+    input_record_count: number;
+    accepted_count: number;
+    duplicate_count: number;
+    review_required_count: number;
+    rejected_count: number;
+    reconciliation_status: string;
+    reconciliation_results: Record<string, unknown>;
+    validation_failures: Array<Record<string, unknown>>;
+    duration_ms: number;
+    error_summary: string | null;
+    started_at: string;
+    completed_at: string | null;
+  } | null;
+  artifacts: {
+    bronze: boolean;
+    silver: boolean;
+    quarantine: boolean;
+    reconciliation: boolean;
+  };
+  dashboards: {
+    airflow_url: string;
+    spark_history_url: string;
+  };
 }
 
 export interface ImportRecordResponse {

@@ -124,10 +124,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     controller.abort();
   }, timeoutMs);
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const requestHeaders: Record<string, string> = {
     ...headers,
   };
-  if (body !== undefined && !requestHeaders['Content-Type']) {
+  if (body !== undefined && !isFormData && !requestHeaders['Content-Type']) {
     requestHeaders['Content-Type'] = 'application/json';
   }
   if (!skipAuth && inMemoryAccessToken) {
@@ -142,7 +143,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       method,
       credentials: 'include',
       headers: requestHeaders,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? (isFormData ? (body as FormData) : JSON.stringify(body)) : undefined,
       signal: controller.signal,
     });
 

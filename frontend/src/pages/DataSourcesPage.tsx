@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Archive, Edit2, Plus } from 'lucide-react';
+import { Archive, ChevronDown, ChevronUp, Edit2, ExternalLink, Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { formatApiErrorMessage } from '@/api/errors';
-import type { ImportRecordResponse } from '@/api/types';
+import { importsApi } from '@/api/imports.api';
+import type { ImportRecordResponse, PipelineStatusResponse } from '@/api/types';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { Dialog, Drawer } from '@/components/shared/Dialog';
 import { FinancialStatusIndicator } from '@/components/shared/FinancialStatusIndicator';
@@ -10,6 +12,7 @@ import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/shared/Sta
 import { useToast } from '@/components/shared/Toast';
 import { Button } from '@/components/ui/Button';
 import { useFinancialStore } from '@/context/FinancialStoreContext';
+import { ProcessingLifecycleTimeline } from '@/features/ingestion/ProcessingLifecycleTimeline';
 import { formatShortDate } from '@/lib/currency';
 import type { DataSource, ImportJob } from '@/types/financial';
 
@@ -32,6 +35,7 @@ export function DataSourcesPage() {
     void loadSourcesData();
   }, [loadSourcesData]);
 
+  const navigate = useNavigate();
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<DataSource | null>(null);
   const [sourceName, setSourceName] = useState('');
@@ -42,6 +46,13 @@ export function DataSourcesPage() {
   const [selectedImport, setSelectedImport] = useState<ImportJob | null>(null);
   const [importRecords, setImportRecords] = useState<ImportRecordResponse[]>([]);
   const [recordsLoading, setRecordsLoading] = useState(false);
+  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatusResponse | null>(null);
+  const [techExpanded, setTechExpanded] = useState(false);
+  const [artifactPreview, setArtifactPreview] = useState<{
+    name: string;
+    data: Record<string, unknown>;
+  } | null>(null);
+  const [artifactLoading, setArtifactLoading] = useState(false);
 
   const openCreate = () => {
     setEditingSource(null);
@@ -91,20 +102,6 @@ export function DataSourcesPage() {
     }
   };
 
-  const openImportInspector = async (job: ImportJob) => {
-    setSelectedImport(job);
-    setImportRecords([]);
-    setRecordsLoading(true);
-    try {
-      const res = await loadImportRecords(job.id);
-      setImportRecords(res.items);
-    } catch {
-      setImportRecords([]);
-    } finally {
-      setRecordsLoading(false);
-    }
-  };
-
   const importColumns: DataTableColumn<ImportJob>[] = [
     {
       key: 'id',
@@ -133,13 +130,68 @@ export function DataSourcesPage() {
       header: 'Status',
       render: (row) => <FinancialStatusIndicator label={row.status} tone="neutral" />,
     },
+    {
+      key: 'review',
+      header: 'Review',
+      render: (row) => (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={(e) => {
+            e.stopPropagation();
+            navigate(`/imports/${row.id}/review`);
+          }}
+        >
+          Open Review
+        </Button>
+      ),
+    },
   ];
+
+  const handleInspectImport = async (job: ImportJob) => {
+    setSelectedImport(job);
+    setImportRecords([]);
+    setPipelineStatus(null);
+    setTechExpanded(false);
+    setArtifactPreview(null);
+    setRecordsLoading(true);
+    try {
+      const [recs, pipe] = await Promise.all([
+        loadImportRecords(job.id),
+        importsApi.getPipelineStatus(job.id).catch(() => null),
+      ]);
+      setImportRecords(recs.items);
+      setPipelineStatus(pipe);
+    } finally {
+      setRecordsLoading(false);
+    }
+  };
+
+  const handleLoadArtifact = async (
+    name: 'bronze' | 'silver' | 'quarantine' | 'reconciliation',
+  ) => {
+    if (!selectedImport) return;
+    setArtifactLoading(true);
+    try {
+      const res = await importsApi.getArtifactPreview(selectedImport.id, name);
+      setArtifactPreview({ name: res.artifact, data: res.data });
+    } catch (err) {
+      pushToast({
+        title: 'Artifact unavailable',
+        description: formatApiErrorMessage(err, 'Unable to load inspection artifact.'),
+        tone: 'warning',
+      });
+    } finally {
+      setArtifactLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Data Sources"
-        description="Configured financial source metadata and persisted import batch history. Live bank connections and automated ingestion are deferred to Stage 3."
+        title="Data Sources & Pipeline Runs"
+        description="Configured financial sources, Airflow/PySpark pipeline execution status, and import batch history."
         actions={
           <Button variant="primary" size="md" onClick={openCreate}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -217,7 +269,7 @@ export function DataSourcesPage() {
                 columns={importColumns}
                 rows={importJobs}
                 getRowKey={(r) => r.id}
-                onRowClick={(r) => void openImportInspector(r)}
+                onRowClick={(r) => void handleInspectImport(r)}
               />
             )}
           </section>
@@ -294,27 +346,154 @@ export function DataSourcesPage() {
       <Drawer
         open={Boolean(selectedImport)}
         onOpenChange={(o) => !o && setSelectedImport(null)}
-        title={`Import Batch ${selectedImport?.id.slice(0, 8) ?? ''}`}
-        description="Persisted import batch summary and row records."
+        title={`Pipeline Run · ${selectedImport?.id.slice(0, 8) ?? ''}`}
+        description="Processing lifecycle, Airflow task outcomes, Spark artifacts, and staged records."
       >
-        {recordsLoading ? (
-          <LoadingSkeleton className="h-24 w-full" />
-        ) : importRecords.length === 0 ? (
-          <p className="text-xs text-text-secondary">No row-level import records found.</p>
-        ) : (
-          <ul className="divide-y divide-border text-xs">
-            {importRecords.map((rec) => (
-              <li key={rec.id} className="py-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">Row #{rec.source_row_number}</span>
-                  <FinancialStatusIndicator label={rec.validation_status} tone="neutral" />
+        {selectedImport && (
+          <div className="space-y-4">
+            <ProcessingLifecycleTimeline
+              importBatchId={selectedImport.id}
+              initialStatus={selectedImport.status}
+              onOpenReview={(id) => {
+                setSelectedImport(null);
+                navigate(`/imports/${id}/review`);
+              }}
+            />
+
+            <div className="rounded-lg border border-border bg-bg">
+              <button
+                type="button"
+                onClick={() => setTechExpanded((v) => !v)}
+                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs font-semibold text-text-primary"
+              >
+                <span>Technical Execution & Pipeline Artifacts</span>
+                {techExpanded ? (
+                  <ChevronUp className="h-4 w-4 text-text-secondary" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-text-secondary" />
+                )}
+              </button>
+              {techExpanded && (
+                <div className="space-y-3 border-t border-border p-3 text-xs">
+                  {pipelineStatus ? (
+                    <>
+                      <div className="space-y-1 text-[11px] text-text-secondary">
+                        <p>
+                          DAG Run:{' '}
+                          <span className="font-mono text-text-primary">
+                            {pipelineStatus.airflow_dag_run_id ?? 'Not dispatched'}
+                          </span>
+                        </p>
+                        {pipelineStatus.latest_etl_run && (
+                          <p>
+                            PySpark ETL: {pipelineStatus.latest_etl_run.processing_status} ·{' '}
+                            {pipelineStatus.latest_etl_run.duration_ms} ms · Reconciliation:{' '}
+                            {pipelineStatus.latest_etl_run.reconciliation_status}
+                          </p>
+                        )}
+                      </div>
+
+                      {pipelineStatus.airflow.tasks.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="font-medium text-text-primary">Airflow Tasks</p>
+                          <ul className="space-y-1">
+                            {pipelineStatus.airflow.tasks.map((t) => (
+                              <li
+                                key={t.task_id}
+                                className="flex items-center justify-between rounded bg-surface px-2 py-1 text-[11px]"
+                              >
+                                <span className="font-mono">{t.task_id}</span>
+                                <FinancialStatusIndicator
+                                  label={t.state ?? 'pending'}
+                                  tone={
+                                    t.state === 'success'
+                                      ? 'positive'
+                                      : t.state === 'failed'
+                                        ? 'negative'
+                                        : 'neutral'
+                                  }
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={pipelineStatus.dashboards.airflow_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-medium text-accent hover:underline"
+                        >
+                          Airflow UI <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <a
+                          href={pipelineStatus.dashboards.spark_history_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-[11px] font-medium text-accent hover:underline"
+                        >
+                          Spark History Server <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(['bronze', 'silver', 'quarantine', 'reconciliation'] as const).map((art) => (
+                          <Button
+                            key={art}
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={!pipelineStatus.artifacts[art] || artifactLoading}
+                            onClick={() => void handleLoadArtifact(art)}
+                          >
+                            Preview {art}
+                          </Button>
+                        ))}
+                      </div>
+
+                      {artifactPreview && (
+                        <div className="rounded border border-border bg-surface p-2">
+                          <p className="mb-1 text-[11px] font-semibold uppercase text-text-primary">
+                            {artifactPreview.name} preview
+                          </p>
+                          <pre className="max-h-48 overflow-auto text-[11px] text-text-secondary">
+                            {JSON.stringify(artifactPreview.data, null, 2)}
+                          </pre>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-text-secondary">Pipeline metadata unavailable.</p>
+                  )}
                 </div>
-                <p className="mt-1 font-mono text-[11px] text-text-secondary">
-                  {rec.record_fingerprint.slice(0, 16)}…
-                </p>
-              </li>
-            ))}
-          </ul>
+              )}
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-text-primary">Staged Records</h3>
+              {recordsLoading ? (
+                <LoadingSkeleton className="h-24 w-full" />
+              ) : importRecords.length === 0 ? (
+                <p className="text-xs text-text-secondary">No row-level import records found.</p>
+              ) : (
+                <ul className="divide-y divide-border text-xs">
+                  {importRecords.map((rec) => (
+                    <li key={rec.id} className="py-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">Row #{rec.source_row_number}</span>
+                        <FinancialStatusIndicator label={rec.validation_status} tone="neutral" />
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-text-secondary">
+                        {rec.record_fingerprint.slice(0, 16)}…
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         )}
       </Drawer>
     </div>

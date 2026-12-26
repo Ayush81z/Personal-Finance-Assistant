@@ -56,6 +56,25 @@ class DocumentsRepository:
             )
         )
 
+    def get_active_by_checksum(self, user_id: UUID, file_checksum: str) -> Document | None:
+        return self._session.scalar(
+            select(Document).where(
+                Document.user_id == user_id,
+                Document.file_checksum == file_checksum,
+                Document.archived_at.is_(None),
+            )
+        )
+
+    def get_latest_import_batch_for_document(
+        self, user_id: UUID, document_id: UUID
+    ) -> ImportBatch | None:
+        return self._session.scalar(
+            select(ImportBatch)
+            .where(ImportBatch.user_id == user_id, ImportBatch.document_id == document_id)
+            .order_by(ImportBatch.started_at.desc(), ImportBatch.id.desc())
+            .limit(1)
+        )
+
     def list_all_links_for_document(self, user_id: UUID, document_id: UUID) -> list[dict]:
         links: list[dict] = []
         mapping = [

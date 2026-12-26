@@ -7,7 +7,7 @@ from sqlalchemy import CheckConstraint, Float, Numeric
 
 
 def test_all_tables_live_in_dedicated_fiscally_schema() -> None:
-    assert len(Base.metadata.tables) == 40
+    assert len(Base.metadata.tables) == 45
     for table in Base.metadata.tables.values():
         assert table.schema == APP_SCHEMA
 

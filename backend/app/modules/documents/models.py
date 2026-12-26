@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -25,6 +26,18 @@ class Document(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "documents"
     __table_args__ = (
         UniqueConstraint("id", "user_id", name="uq_documents_id_user"),
+        ForeignKeyConstraint(
+            ["data_source_id", "user_id"],
+            ["data_sources.id", "data_sources.user_id"],
+            ondelete="SET NULL",
+            name="fk_documents_source_user",
+        ),
+        ForeignKeyConstraint(
+            ["account_id", "user_id"],
+            ["financial_accounts.id", "financial_accounts.user_id"],
+            ondelete="SET NULL",
+            name="fk_documents_account_user",
+        ),
         CheckConstraint("file_size >= 0", name="ck_documents_file_size_non_neg"),
         CheckConstraint(
             "period_end IS NULL OR period_start IS NULL OR period_end >= period_start",
@@ -34,7 +47,18 @@ class Document(UUIDPrimaryKeyMixin, Base):
             "verification_status IN ('verified', 'needs_review', 'missing')",
             name="ck_documents_verification_status",
         ),
+        CheckConstraint(
+            "processing_status IN ('uploaded', 'pending_extraction', 'extracting', 'extracted', 'transforming', 'review_required', 'ready_for_import', 'importing', 'completed', 'failed', 'archived')",
+            name="ck_documents_processing_status",
+        ),
         Index("ix_documents_user_type", "user_id", "document_type"),
+        Index(
+            "uq_documents_user_active_checksum",
+            "user_id",
+            "file_checksum",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL AND file_checksum IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[UUID] = mapped_column(
@@ -45,11 +69,19 @@ class Document(UUIDPrimaryKeyMixin, Base):
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     document_type: Mapped[str] = mapped_column(String(48), nullable=False)
     mime_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    file_extension: Mapped[str | None] = mapped_column(String(16), nullable=True)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     file_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    storage_provider: Mapped[str] = mapped_column(String(32), nullable=False, default="local")
     storage_reference: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    financial_period: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    data_source_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    processing_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending_extraction"
+    )
     verification_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="needs_review"
     )
@@ -103,8 +135,12 @@ class ImportBatch(UUIDPrimaryKeyMixin, Base):
             name="fk_import_batches_document_user",
         ),
         CheckConstraint(
-            "processing_status IN ('uploaded', 'awaiting_review', 'completed', 'partially_completed', 'failed')",
+            "processing_status IN ('uploaded', 'queued', 'pending_extraction', 'extracting', 'extracted', 'transforming', 'awaiting_review', 'review_required', 'ready_for_import', 'importing', 'completed', 'partially_completed', 'failed', 'archived', 'reversed')",
             name="ck_import_batches_status",
+        ),
+        CheckConstraint(
+            "dispatch_status IN ('pending_dispatch', 'dispatched', 'dispatch_failed', 'completed')",
+            name="ck_import_batches_dispatch_status",
         ),
         CheckConstraint(
             "total_records >= 0 AND accepted_records >= 0 AND duplicate_records >= 0 AND rejected_records >= 0 AND review_required_records >= 0",
@@ -122,9 +158,14 @@ class ImportBatch(UUIDPrimaryKeyMixin, Base):
         ForeignKey("users.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    source_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    source_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     document_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    processing_status: Mapped[str] = mapped_column(String(24), nullable=False)
+    import_type: Mapped[str] = mapped_column(String(40), nullable=False, default="document_upload")
+    processing_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    airflow_dag_run_id: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    dispatch_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending_dispatch"
+    )
     total_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     accepted_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     duplicate_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -137,6 +178,20 @@ class ImportBatch(UUIDPrimaryKeyMixin, Base):
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reversed_by_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    approval_idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class ImportRecord(UUIDPrimaryKeyMixin, Base):
@@ -147,6 +202,14 @@ class ImportRecord(UUIDPrimaryKeyMixin, Base):
         CheckConstraint(
             "validation_status IN ('accepted', 'duplicate', 'rejected', 'review_required')",
             name="ck_import_records_status",
+        ),
+        CheckConstraint(
+            "review_decision IN ('pending', 'approved', 'excluded', 'matched_existing', 'loaded', 'reversed')",
+            name="ck_import_records_review_decision",
+        ),
+        CheckConstraint(
+            "duplicate_resolution IS NULL OR duplicate_resolution IN ('keep_separate', 'link_existing', 'skip_duplicate', 'merge_transfer')",
+            name="ck_import_records_dup_resolution",
         ),
     )
 
@@ -159,6 +222,7 @@ class ImportRecord(UUIDPrimaryKeyMixin, Base):
     source_row_number: Mapped[int] = mapped_column(Integer, nullable=False)
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     transformed_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    user_corrections: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     record_fingerprint: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     validation_status: Mapped[str] = mapped_column(String(24), nullable=False)
     validation_errors: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
@@ -167,6 +231,23 @@ class ImportRecord(UUIDPrimaryKeyMixin, Base):
         ForeignKey("transactions.id", ondelete="SET NULL"),
         nullable=True,
     )
+    assigned_account_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("financial_accounts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    assigned_category_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transaction_categories.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    review_decision: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending"
+    )
+    duplicate_resolution: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    loaded_record_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    loaded_record_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
