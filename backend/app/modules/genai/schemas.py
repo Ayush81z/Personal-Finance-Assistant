@@ -2,12 +2,45 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
 from app.modules.optimisation.schemas import ActionPlanResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+ReportSectionKey = Literal[
+    "overview",
+    "cashflow",
+    "transactions",
+    "goals",
+    "forecasts",
+    "tax",
+    "recommendations",
+    "risk_and_cluster",
+    "action_plans",
+]
+
+REPORT_SECTION_KEYS: tuple[ReportSectionKey, ...] = (
+    "overview",
+    "cashflow",
+    "transactions",
+    "goals",
+    "forecasts",
+    "tax",
+    "recommendations",
+    "risk_and_cluster",
+    "action_plans",
+)
+
+ReportType = Literal[
+    "comprehensive",
+    "cashflow",
+    "net_worth",
+    "goals",
+    "tax",
+    "custom",
+]
 
 
 class AiConversationCreate(BaseModel):
@@ -106,3 +139,16 @@ class ActionApprovalResponse(BaseModel):
     message: str
     action_plan: ActionPlanResponse | None = None
     assistant_message: AiMessageResponse
+
+
+class ReportGenerateRequest(BaseModel):
+    report_name: str | None = Field(default=None, max_length=200)
+    report_type: ReportType = "comprehensive"
+    period_start: date
+    period_end: date
+    selected_sections: list[ReportSectionKey] = Field(
+        default_factory=lambda: list(REPORT_SECTION_KEYS),
+        min_length=1,
+        max_length=len(REPORT_SECTION_KEYS),
+    )
+    user_instructions: str | None = Field(default=None, max_length=1000)

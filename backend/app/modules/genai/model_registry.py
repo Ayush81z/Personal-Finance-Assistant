@@ -14,19 +14,28 @@ from typing import Any
 # Candidate chat models from the original requirements. These are preferences,
 # not permanent dependencies: settings can override the list at any time.
 DEFAULT_PREFERRED_MODELS: tuple[str, ...] = (
-    "openai/gpt-oss-120b",
-    "openai/gpt-oss-20b",
     "qwen/qwen3.8-27b",
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 )
 
 # Families that are not suitable for grounded, tool-using financial chat.
+# This includes audio/speech-only families (TTS, transcription, voice) that
+# Groq may expose on ``/models`` for the same API key but that are not chat
+# completion models and can require separate org terms acceptance.
 UNSUITABLE_MODEL_TOKENS: tuple[str, ...] = (
     "whisper",
     "tts",
     "playai",
     "playht",
+    "orpheus",
+    "canopylabs",
+    "audio",
+    "speech",
+    "transcribe",
+    "realtime",
     "guard",
     "moderation",
     "embed",
@@ -57,10 +66,23 @@ def is_model_eligible(
     if not allow_preview and any(token in lowered for token in PREVIEW_TOKENS):
         return False
 
-    # Groq exposes context_window on most model entries. Reject tiny-context
-    # entries that cannot hold a grounded tool-using conversation.
+    # Prefer Groq's own capability metadata when present. Only models that
+    # accept text input and produce text output can serve grounded chat/report
+    # completions; speech/audio-output models are not valid chat candidates.
+    input_modalities = model.get("input_modalities")
+    if isinstance(input_modalities, list) and input_modalities:
+        if "text" not in [str(item).lower() for item in input_modalities]:
+            return False
+    output_modalities = model.get("output_modalities")
+    if isinstance(output_modalities, list) and output_modalities:
+        if "text" not in [str(item).lower() for item in output_modalities]:
+            return False
+
+    # Groq exposes context_window on most model entries. Reject small-context
+    # entries that cannot hold grounded financial tool results plus a
+    # completion budget (for example 4k-context models on free tiers).
     context_window = model.get("context_window")
-    if isinstance(context_window, int) and context_window > 0 and context_window < 2048:
+    if isinstance(context_window, int) and context_window > 0 and context_window < 8192:
         return False
     return True
 

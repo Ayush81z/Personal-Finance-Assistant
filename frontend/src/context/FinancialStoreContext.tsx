@@ -15,6 +15,7 @@ import { categoriesApi } from '@/api/categories.api';
 import { commitmentsApi } from '@/api/commitments.api';
 import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
+import { genaiApi } from '@/api/genai.api';
 import { goalsApi } from '@/api/goals.api';
 import { incomeApi } from '@/api/income.api';
 import { intelligenceApi } from '@/api/intelligence.api';
@@ -52,6 +53,7 @@ import type {
   FinancialTwinStateResponse,
   ForecastRunResponse,
   GeneratedContentResponse,
+  GenerateReportRequest,
   ImportRecordResponse,
   NetWorthSnapshotItem,
   OverviewSummaryResponse,
@@ -244,6 +246,7 @@ export interface FinancialStoreContextValue {
   loadSourcesData: () => Promise<void>;
   loadImportRecords: (importId: string) => Promise<PaginatedResponse<ImportRecordResponse>>;
   loadIntelligenceData: () => Promise<void>;
+  generateReport: (payload: GenerateReportRequest) => Promise<FinancialReportResponse>;
 
   // Mutations
   updateUser: (patch: Partial<Omit<User, 'id'>>) => Promise<void>;
@@ -766,6 +769,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       setIntelligenceLoading(false);
     }
   }, [authStatus]);
+
+  const generateReport = useCallback(async (payload: GenerateReportRequest) => {
+    const report = await genaiApi.generateReport(payload);
+    setPersistedReports((prev) => [report, ...prev.filter((item) => item.id !== report.id)]);
+    return report;
+  }, []);
 
   const invalidateAfterTransactionMutation = useCallback(async () => {
     void loadTransactionsData(lastTxnParamsRef.current);
@@ -1469,6 +1478,7 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       loadSourcesData,
       loadImportRecords,
       loadIntelligenceData,
+      generateReport,
       updateUser,
       updatePreferences,
       addTransaction,
@@ -1561,6 +1571,7 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       loadSourcesData,
       loadImportRecords,
       loadIntelligenceData,
+      generateReport,
       updateUser,
       updatePreferences,
       addTransaction,

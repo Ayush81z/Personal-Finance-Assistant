@@ -204,6 +204,32 @@ class TestModelRegistry:
             {"id": "some-model-preview", "active": True}, allow_preview=True
         )
         assert not is_model_eligible({"id": "tiny", "active": True, "context_window": 512})
+        assert not is_model_eligible({"id": "allam-2-7b", "active": True, "context_window": 4096})
+        assert is_model_eligible({"id": "chat-model", "active": True, "context_window": 8192})
+        # Audio/speech-only models exposed by Groq's /models must never be
+        # selected as chat/report fallback candidates.
+        assert not is_model_eligible(
+            {
+                "id": "canopylabs/orpheus-v1-english",
+                "active": True,
+                "input_modalities": ["text"],
+                "output_modalities": ["speech"],
+            }
+        )
+        assert not is_model_eligible(
+            {"id": "vendor/voice-model", "active": True, "output_modalities": ["speech"]}
+        )
+        assert not is_model_eligible(
+            {"id": "vendor/image-model", "active": True, "input_modalities": ["image"]}
+        )
+        assert is_model_eligible(
+            {
+                "id": "vendor/text-chat",
+                "active": True,
+                "input_modalities": ["text"],
+                "output_modalities": ["text"],
+            }
+        )
 
     def test_preference_order_wins_then_fallback(self):
         available = [
@@ -215,6 +241,39 @@ class TestModelRegistry:
         ]
         ranked = rank_available_models(available, ["model-a", "model-missing", "model-b"])
         assert ranked == ["model-a", "model-b", "other-z", "other-a"]
+
+    def test_speech_models_never_enter_fallback_chain(self):
+        available = [
+            {"id": "openai/gpt-oss-120b", "active": True, "output_modalities": ["text"]},
+            {
+                "id": "canopylabs/orpheus-v1-english",
+                "active": True,
+                "input_modalities": ["text"],
+                "output_modalities": ["speech"],
+            },
+            {
+                "id": "canopylabs/orpheus-arabic-saudi",
+                "active": True,
+                "input_modalities": ["text"],
+                "output_modalities": ["speech"],
+            },
+            {
+                "id": "allam-2-7b",
+                "active": True,
+                "context_window": 4096,
+                "output_modalities": ["text"],
+            },
+            {
+                "id": "other-text-chat",
+                "active": True,
+                "context_window": 32768,
+                "output_modalities": ["text"],
+            },
+        ]
+        ranked = rank_available_models(available, ["openai/gpt-oss-120b"])
+        assert ranked == ["openai/gpt-oss-120b", "other-text-chat"]
+        assert "canopylabs/orpheus-v1-english" not in ranked
+        assert "allam-2-7b" not in ranked
 
     def test_registry_caches_models(self):
         now = [100.0]
