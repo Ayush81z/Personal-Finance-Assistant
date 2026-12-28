@@ -7,7 +7,7 @@ from sqlalchemy import CheckConstraint, Float, Numeric
 
 
 def test_all_tables_live_in_dedicated_fiscally_schema() -> None:
-    assert len(Base.metadata.tables) == 44
+    assert len(Base.metadata.tables) == 48
     for table in Base.metadata.tables.values():
         assert table.schema == APP_SCHEMA
 
@@ -34,6 +34,13 @@ def test_required_composite_indexes_exist() -> None:
         f"{APP_SCHEMA}.account_balance_snapshots": {"ix_acct_bal_snap_account_date"},
         f"{APP_SCHEMA}.asset_valuations": {"ix_asset_valuations_asset_date"},
         f"{APP_SCHEMA}.action_tasks": {"ix_action_tasks_plan_status"},
+        f"{APP_SCHEMA}.action_history": {
+            "ix_action_history_plan_created",
+            "ix_action_history_user_created",
+        },
+        f"{APP_SCHEMA}.outcome_verifications": {
+            "ix_outcome_verifications_plan_verified",
+        },
     }
     for table_key, idx_names in expected_indexes.items():
         table = Base.metadata.tables[table_key]

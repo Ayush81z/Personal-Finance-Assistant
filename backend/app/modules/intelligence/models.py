@@ -237,16 +237,36 @@ class ActionPlan(UUIDPrimaryKeyMixin, Base):
         ForeignKey("scenario_strategies.id", ondelete="SET NULL"),
         nullable=True,
     )
+    recommendation_id: Mapped[str | None] = mapped_column(
+        String(160), nullable=True, index=True
+    )
+    recommendation_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     objective: Mapped[str] = mapped_column(Text, nullable=False)
     expected_outcome: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    target_amount: Mapped[Decimal | None] = mapped_column(MONETARY_NUMERIC, nullable=True)
+    monthly_contribution: Mapped[Decimal | None] = mapped_column(MONETARY_NUMERIC, nullable=True)
+    duration_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    decision_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    baseline_position: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    baseline_captured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     approval_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="pending_approval"
     )
     execution_status: Mapped[str] = mapped_column(String(24), nullable=False, default="proposed")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
     )
 
 
@@ -302,4 +322,127 @@ class ActionEvidence(UUIDPrimaryKeyMixin, Base):
     )
     verified_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class ActionHistory(UUIDPrimaryKeyMixin, Base):
+    """Append-only audit trail of action plan decisions, edits and tasks."""
+
+    __tablename__ = "action_history"
+    __table_args__ = (
+        Index("ix_action_history_plan_created", "action_plan_id", "created_at"),
+        Index("ix_action_history_user_created", "user_id", "created_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action_plan_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("action_plans.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    changes: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class OutcomeVerification(UUIDPrimaryKeyMixin, Base):
+    """Persisted, deterministic expected-vs-actual verification result."""
+
+    __tablename__ = "outcome_verifications"
+    __table_args__ = (
+        CheckConstraint(
+            "overall_status IN ('achieved', 'partially_achieved', 'not_achieved', 'insufficient_data')",
+            name="ck_outcome_verifications_status",
+        ),
+        Index("ix_outcome_verifications_plan_verified", "action_plan_id", "verified_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action_plan_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("action_plans.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    recommendation_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    verification_period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    verification_period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    overall_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    achievement_score: Mapped[Decimal] = mapped_column(
+        PERCENT_NUMERIC, nullable=False, default=Decimal("0.00")
+    )
+    metrics: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    failure_reasons: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    baseline_position: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    actual_position: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    expected_outcome_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    financial_improvement: Mapped[Decimal | None] = mapped_column(
+        MONETARY_NUMERIC, nullable=True
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attribution_note: Mapped[str] = mapped_column(Text, nullable=False)
+    verified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class RecommendationEffectiveness(UUIDPrimaryKeyMixin, Base):
+    """Rolling per-user effectiveness stats used by Stage 11 prioritisation."""
+
+    __tablename__ = "recommendation_effectiveness"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "recommendation_key", name="uq_recommendation_effectiveness_user_key"
+        ),
+        CheckConstraint(
+            "attempts >= 0 AND achieved_count >= 0 AND partially_achieved_count >= 0 "
+            "AND not_achieved_count >= 0 AND insufficient_count >= 0",
+            name="ck_recommendation_effectiveness_counts_non_neg",
+        ),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    recommendation_key: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    achieved_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    partially_achieved_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    not_achieved_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    insufficient_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    average_achievement_pct: Mapped[Decimal] = mapped_column(
+        PERCENT_NUMERIC, nullable=False, default=Decimal("0.00")
+    )
+    last_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
     )

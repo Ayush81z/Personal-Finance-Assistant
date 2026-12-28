@@ -39,6 +39,7 @@ import {
   TwinRecordFormDrawer,
   type TwinRecordKind,
 } from '@/features/data-collection/TwinRecordFormDrawer';
+import { MlInsightsPanel } from '@/features/ml/MlInsightsPanel';
 import { formatShortDate } from '@/lib/currency';
 import type {
   AssetLiabilityItem,
@@ -550,6 +551,11 @@ export function FinancialTwinPage() {
               </section>
             </div>
           ) : null}
+
+          {/* ML Classification Insights */}
+          <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">
+            <MlInsightsPanel />
+          </section>
 
           {/* Accounts */}
           <section className="rounded-lg border border-border bg-surface p-5 shadow-xs">

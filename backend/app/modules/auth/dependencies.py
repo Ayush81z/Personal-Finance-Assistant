@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, status
@@ -27,11 +27,11 @@ def get_auth_service(
     return AuthService(repo, settings)
 
 
-def get_current_user(
+def get_validated_access_token(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
-    repo: Annotated[AuthRepository, Depends(get_auth_repository)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> User:
+) -> dict[str, Any]:
+    """Validate credentials before any database dependency is resolved."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise AppException(
             "Authentication credentials were not provided.",
@@ -41,13 +41,21 @@ def get_current_user(
 
     payload = decode_access_token(credentials.credentials, settings)
     try:
-        user_id = UUID(str(payload["sub"]))
+        UUID(str(payload["sub"]))
     except (KeyError, ValueError) as exc:
         raise AppException(
             "Invalid access token subject.",
             code="invalid_token",
             status_code=status.HTTP_401_UNAUTHORIZED,
         ) from exc
+    return payload
+
+
+def get_current_user(
+    payload: Annotated[dict[str, Any], Depends(get_validated_access_token)],
+    repo: Annotated[AuthRepository, Depends(get_auth_repository)],
+) -> User:
+    user_id = UUID(str(payload["sub"]))
 
     user = repo.get_user_by_id(user_id)
     if user is None or not user.is_active:

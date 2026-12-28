@@ -835,20 +835,123 @@ export interface ActionTaskItem {
   verification_status: string;
   completed_at: string | null;
   verified_at: string | null;
+  is_overdue: boolean;
 }
 
 export interface ActionPlanResponse {
   id: string;
   user_id: string;
   strategy_id: string | null;
+  recommendation_id: string | null;
+  recommendation_category: string | null;
+  title: string | null;
   objective: string;
-  expected_outcome: string;
+  expected_outcome: Record<string, unknown>;
+  target_amount: string | null;
+  monthly_contribution: string | null;
+  duration_months: number | null;
+  decision_notes: string | null;
+  baseline_position: Record<string, unknown>;
+  baseline_captured_at: string | null;
   approval_status: string;
   execution_status: string;
   approved_at: string | null;
+  rejected_at: string | null;
+  completed_at: string | null;
   target_date: string | null;
   created_at: string;
+  updated_at: string | null;
   tasks: ActionTaskItem[];
+  task_total: number;
+  task_completed: number;
+  task_progress_pct: string;
+  days_remaining: number | null;
+  is_overdue: boolean;
+  verification_count: number;
+  latest_verification_status: string | null;
+}
+
+export interface ActionHistoryResponse {
+  id: string;
+  action_plan_id: string;
+  user_id: string;
+  event_type: string;
+  summary: string;
+  changes: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RecommendationResponse {
+  id: string;
+  category: string;
+  title: string;
+  reason: string;
+  expected_impact: string;
+  impact_description: string;
+  priority: 'high' | 'medium' | 'low' | string;
+  supporting_figures: Record<string, unknown>;
+  potential_risks: string[];
+  suggested_action: string;
+  calculation_trace: string;
+  expected_monthly_savings: string | null;
+  suggested_target_amount: string | null;
+  suggested_monthly_contribution: string | null;
+  suggested_duration_months: number | null;
+  plan_expected_outcome: Record<string, unknown>;
+}
+
+export interface RecommendationsResponse {
+  recommendations: RecommendationResponse[];
+  generated_at: string;
+  snapshot_note: string;
+}
+
+export interface MetricComparison {
+  metric: string;
+  expected: string | null;
+  actual: string | null;
+  difference: string | null;
+  achieved: boolean | null;
+  note: string;
+  achievement_pct: string | null;
+  direction: string | null;
+}
+
+export interface OutcomeVerificationResponse {
+  id: string | null;
+  action_plan_id: string;
+  recommendation_id: string | null;
+  category: string | null;
+  objective: string;
+  verification_period_start: string;
+  verification_period_end: string;
+  overall_status: 'achieved' | 'partially_achieved' | 'not_achieved' | 'insufficient_data';
+  achievement_score: string;
+  metrics: MetricComparison[];
+  failure_reasons: string[];
+  baseline_position: Record<string, unknown>;
+  actual_position: Record<string, unknown>;
+  expected_outcome: Record<string, unknown>;
+  financial_improvement: string | null;
+  notes: string;
+  attribution_note: string;
+  verified_at: string;
+}
+
+export interface RecommendationEffectivenessResponse {
+  id: string;
+  user_id: string;
+  recommendation_key: string;
+  category: string | null;
+  attempts: number;
+  achieved_count: number;
+  partially_achieved_count: number;
+  not_achieved_count: number;
+  insufficient_count: number;
+  average_achievement_pct: string;
+  last_status: string | null;
+  last_verified_at: string | null;
+  updated_at: string | null;
 }
 
 export interface FinancialReportResponse {
@@ -876,4 +979,290 @@ export interface GeneratedContentResponse {
   prompt_version: string;
   created_at: string;
   updated_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 7 — ML Classification types
+// ---------------------------------------------------------------------------
+
+export interface RiskFeatureContribution {
+  feature: string;
+  value: number;
+  importance: number;
+  explanation: string;
+}
+
+export interface RiskClassificationResponse {
+  risk_label: 'Low' | 'Moderate' | 'High';
+  confidence: number;
+  probabilities: Record<string, number>;
+  feature_contributions: RiskFeatureContribution[];
+  input_features: Record<string, number>;
+  model_version: string;
+  data_note: string;
+}
+
+export interface TransactionCategoryResponse {
+  description: string;
+  amount: number;
+  category: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+  model_version: string;
+  data_note: string;
+}
+
+export interface FinancialProfileFeaturesResponse {
+  income_monthly: number;
+  expenses_monthly: number;
+  savings_rate_pct: number;
+  dti_ratio_pct: number;
+  emergency_fund_months: number;
+  total_liabilities: number;
+  net_worth: number;
+  num_active_liabilities: number;
+  data_note: string;
+}
+
+export interface FullMlInsightsResponse {
+  profile_features: FinancialProfileFeaturesResponse;
+  risk: RiskClassificationResponse;
+  recent_transaction_predictions: TransactionCategoryResponse[];
+  generated_at: string;
+}
+
+export interface ModelMetricsResponse {
+  model_name: string;
+  accuracy: number;
+  precision_macro: number;
+  recall_macro: number;
+  f1_macro: number;
+  confusion_matrix: number[][];
+  classification_report: string;
+  data_note: string;
+}
+
+export interface RetrainResponse {
+  risk: ModelMetricsResponse;
+  transaction_category: ModelMetricsResponse;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 8 — Forecasting types
+// ---------------------------------------------------------------------------
+
+export interface ForecastPointSchema {
+  month_key: string;
+  predicted: number;
+  lower_bound: number;
+  upper_bound: number;
+}
+
+export interface ForecastResultSchema {
+  target: string;
+  horizon_months: number;
+  model_used: string;
+  mae: number;
+  rmse: number;
+  r2: number | null;
+  train_months: number;
+  test_months: number;
+  points: ForecastPointSchema[];
+  insufficient_data: boolean;
+  data_note: string;
+}
+
+export interface FullForecastResponse {
+  expenses: ForecastResultSchema;
+  income: ForecastResultSchema;
+  savings: ForecastResultSchema;
+  cash_flow: ForecastResultSchema;
+  net_worth: ForecastResultSchema | null;
+  history_months: number;
+  generated_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 9 — Clustering types
+// ---------------------------------------------------------------------------
+
+export interface ClusterProfileSchema {
+  cluster_id: number;
+  label: string;
+  description: string;
+  typical_savings_rate: string;
+  typical_income_range: string;
+  typical_expense_ratio: string;
+  improvement_areas: string[];
+}
+
+export interface ClusteringResultResponse {
+  assigned_cluster_id: number;
+  assigned_label: string;
+  assigned_description: string;
+  improvement_areas: string[];
+  silhouette_score: number | null;
+  all_profiles: ClusterProfileSchema[];
+  input_features: Record<string, number>;
+  model_version: string;
+  data_note: string;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 — Tax Engine types
+// ---------------------------------------------------------------------------
+
+export interface TaxSlabItem {
+  from_amount: number;
+  to_amount: number | null;
+  rate_pct: number;
+  tax_on_slab: number;
+}
+
+export interface TaxDeductionInput {
+  section_80c?: number;
+  section_80d?: number;
+  section_80ccd_1b?: number;
+  section_80tta?: number;
+  hra_exempt?: number;
+  lta_exempt?: number;
+  other_deductions?: number;
+}
+
+export interface TaxCalculationRequest {
+  financial_year?: string;
+  regime?: 'new' | 'old';
+  gross_salary_income?: number;
+  other_income?: number;
+  tds_already_deducted?: number;
+  advance_tax_paid?: number;
+  deductions?: TaxDeductionInput;
+  age?: number;
+}
+
+export interface TaxCalculationResponse {
+  financial_year: string;
+  regime: string;
+  gross_total_income: number;
+  standard_deduction: number;
+  total_deductions: number;
+  taxable_income: number;
+  slabs: TaxSlabItem[];
+  tax_before_rebate: number;
+  rebate_87a: number;
+  tax_after_rebate: number;
+  surcharge: number;
+  health_education_cess: number;
+  total_tax_liability: number;
+  tds_already_deducted: number;
+  advance_tax_paid: number;
+  net_tax_payable: number;
+  is_estimate: boolean;
+  estimate_note: string;
+  rule_version: string;
+}
+
+export interface TaxRegimeComparisonResponse {
+  financial_year: string;
+  old_regime: TaxCalculationResponse;
+  new_regime: TaxCalculationResponse;
+  recommended_regime: string;
+  tax_saving: number;
+  recommendation_reason: string;
+}
+
+// ---------------------------------------------------------------------------
+// Stage 14 - Generative AI Financial Assistant types
+// ---------------------------------------------------------------------------
+
+export interface AiConversationSummaryResponse {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  last_message_preview: string | null;
+}
+
+export interface PendingActionProposal {
+  proposal_id: string;
+  status: 'pending_approval' | string;
+  action: string;
+  proposal: Record<string, unknown>;
+  requires_user_approval: boolean;
+  summary?: string;
+  plan_id?: string;
+  resolved_at?: string;
+}
+
+export interface AiMessageResponse {
+  id: string;
+  conversation_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  context_references: {
+    provider?: string;
+    model?: string;
+    source_figures?: SourceFigureResponse[];
+    tools_used?: string[];
+    pending_action?: PendingActionProposal;
+    action_approval?: {
+      proposal_id?: string;
+      status?: string;
+      action_plan_id?: string;
+    };
+    [key: string]: unknown;
+  };
+  model_identifier: string | null;
+  prompt_version: string | null;
+  created_at: string;
+}
+
+export interface AiConversationResponse {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: AiMessageResponse[];
+}
+
+export interface SourceFigureItem {
+  label: string;
+  value: unknown;
+  unit: string | null;
+}
+
+export interface SourceFigureResponse {
+  tool: string;
+  title: string;
+  arguments: Record<string, unknown>;
+  figures: SourceFigureItem[];
+  data: Record<string, unknown>;
+}
+
+export interface ChatResponse {
+  conversation_id: string;
+  user_message: AiMessageResponse;
+  assistant_message: AiMessageResponse;
+  model_identifier: string;
+  source_figures: SourceFigureResponse[];
+  pending_action: PendingActionProposal | null;
+}
+
+export interface AiStatusResponse {
+  configured: boolean;
+  provider: string;
+  selected_model: string | null;
+  available_models: string[];
+  fallback_models: string[];
+  preferred_models: string[];
+  detail: string | null;
+  suggested_questions: string[];
+}
+
+export interface ActionApprovalResponse {
+  status: 'approved' | 'rejected';
+  message: string;
+  action_plan: ActionPlanResponse | null;
+  assistant_message: AiMessageResponse;
 }

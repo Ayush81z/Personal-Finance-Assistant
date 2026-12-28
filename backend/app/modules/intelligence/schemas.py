@@ -249,6 +249,7 @@ class ActionTaskItem(BaseModel):
     verification_status: str
     completed_at: datetime | None = None
     verified_at: datetime | None = None
+    is_overdue: bool = False
 
 
 class ActionPlanResponse(BaseModel):
@@ -257,13 +258,24 @@ class ActionPlanResponse(BaseModel):
     id: UUID
     user_id: UUID
     strategy_id: UUID | None = None
+    recommendation_id: str | None = None
+    recommendation_category: str | None = None
+    title: str | None = None
     objective: str
     expected_outcome: dict[str, Any]
+    target_amount: MoneyDecimal | None = None
+    monthly_contribution: MoneyDecimal | None = None
+    duration_months: int | None = None
+    decision_notes: str | None = None
+    baseline_captured_at: datetime | None = None
     approval_status: str
     execution_status: str
     approved_at: datetime | None = None
+    rejected_at: datetime | None = None
+    completed_at: datetime | None = None
     target_date: date | None = None
     created_at: datetime
+    updated_at: datetime | None = None
     tasks: list[ActionTaskItem] = []
 
 

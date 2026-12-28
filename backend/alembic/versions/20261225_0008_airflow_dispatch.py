@@ -15,6 +15,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    if "recommendation_effectiveness" in sa.inspect(op.get_bind()).get_table_names(schema="fiscally"):
+        # Revision 0001 builds the schema from the current ORM metadata, so on a
+        # fresh database this historical change is already present.
+        return
     op.add_column(
         "import_batches",
         sa.Column("airflow_dag_run_id", sa.String(length=160), nullable=True),

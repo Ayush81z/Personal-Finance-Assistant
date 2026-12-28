@@ -1,134 +1,216 @@
-import { useEffect } from 'react';
-import { LineChart, Lock } from 'lucide-react';
-import { decimalStringToMinor } from '@/api/mappers';
-import { FinancialStatusIndicator } from '@/components/shared/FinancialStatusIndicator';
-import { FinancialValue } from '@/components/shared/FinancialValue';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
+import {
+  Area,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { formatApiErrorMessage } from '@/api/errors';
+import { getForecast } from '@/api/forecast.api';
+import type { ForecastResultSchema, FullForecastResponse } from '@/api/types';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/shared/StateFeedback';
+import { ErrorState, LoadingSkeleton } from '@/components/shared/StateFeedback';
 import { Button } from '@/components/ui/Button';
-import { useFinancialStore } from '@/context/FinancialStoreContext';
-import { formatShortDate } from '@/lib/currency';
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+function fmt(v: number) {
+  return `₹${Math.round(v).toLocaleString('en-IN')}`;
+}
+
+function metricBadge(label: string, value: number | null, unit = '') {
+  if (value === null) return null;
+  return (
+    <span className="rounded bg-surface-subtle px-2 py-0.5 text-[11px] tabular-nums text-text-secondary">
+      {label} {typeof value === 'number' ? value.toFixed(2) : value}
+      {unit}
+    </span>
+  );
+}
+
+// ── ForecastCard ────────────────────────────────────────────────────────────
+
+function ForecastCard({ result, title }: { result: ForecastResultSchema; title: string }) {
+  if (result.insufficient_data) {
+    return (
+      <div className="rounded-lg border border-border bg-surface p-5 shadow-xs">
+        <h3 className="mb-2 text-sm font-semibold text-text-primary">{title}</h3>
+        <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 p-3 text-xs text-warning">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{result.data_note}</span>
+        </div>
+      </div>
+    );
+  }
+
+  const chartData = result.points.map((p) => ({
+    month: p.month_key,
+    predicted: p.predicted,
+    lower: p.lower_bound,
+    upper: p.upper_bound,
+    band: [p.lower_bound, p.upper_bound] as [number, number],
+  }));
+
+  return (
+    <div className="rounded-lg border border-border bg-surface p-5 shadow-xs">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+        <div className="flex flex-wrap gap-1.5">
+          {metricBadge('MAE', result.mae, '₹')}
+          {metricBadge('RMSE', result.rmse, '₹')}
+          {result.r2 !== null && metricBadge('R²', result.r2)}
+          <span className="rounded bg-accent/10 px-2 py-0.5 text-[11px] text-accent">
+            {result.model_used}
+          </span>
+        </div>
+      </div>
+
+      <div className="h-52 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
+            <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v: number) => `₹${Math.round(v / 1000)}k`} />
+            <Tooltip formatter={(v: number) => fmt(v)} />
+            <Area
+              dataKey="band"
+              name="Uncertainty band"
+              fill="#176B5B"
+              fillOpacity={0.12}
+              stroke="none"
+            />
+            <Line
+              type="monotone"
+              dataKey="predicted"
+              name="Predicted"
+              stroke="#176B5B"
+              strokeWidth={2}
+              dot={{ r: 4 }}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-border text-left text-text-secondary">
+              <th className="pb-1.5 pr-4 font-medium">Month</th>
+              <th className="pb-1.5 pr-4 text-right font-medium">Predicted</th>
+              <th className="pb-1.5 pr-4 text-right font-medium">Lower</th>
+              <th className="pb-1.5 text-right font-medium">Upper</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {result.points.map((p) => (
+              <tr key={p.month_key}>
+                <td className="py-1.5 pr-4 tabular-nums">{p.month_key}</td>
+                <td className="py-1.5 pr-4 text-right font-medium tabular-nums">{fmt(p.predicted)}</td>
+                <td className="py-1.5 pr-4 text-right tabular-nums text-text-secondary">{fmt(p.lower_bound)}</td>
+                <td className="py-1.5 text-right tabular-nums text-text-secondary">{fmt(p.upper_bound)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="mt-3 text-[11px] italic text-text-secondary">{result.data_note}</p>
+    </div>
+  );
+}
+
+// ── Page ────────────────────────────────────────────────────────────────────
 
 export function ForecastsPage() {
-  const {
-    user,
-    forecastRuns,
-    intelligenceLoading,
-    intelligenceError,
-    loadIntelligenceData,
-  } = useFinancialStore();
+  const [data, setData] = useState<FullForecastResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [horizon, setHorizon] = useState(3);
+
+  const load = useCallback(
+    async (h: number) => {
+      setLoading(true);
+      setError(null);
+      try {
+        setData(await getForecast(h));
+      } catch (err) {
+        setError(formatApiErrorMessage(err, 'Unable to load forecasts.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    void loadIntelligenceData();
-  }, [loadIntelligenceData]);
+    void load(horizon);
+  }, [load, horizon]);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Forecasts"
-        description="Persisted predictive cash-flow and obligation runs from the PostgreSQL intelligence store."
-        meta={<span>ML Forecasting Engine · Deferred to Stage 4</span>}
+        title="Financial Forecasts"
+        description="ML-driven predictions for expenses, income, savings and cash flow using your actual transaction history."
+        meta={
+          data ? (
+            <span className="text-xs text-text-secondary">
+              Based on {data.history_months} month(s) of history · Generated{' '}
+              {new Date(data.generated_at).toLocaleString('en-IN')}
+            </span>
+          ) : undefined
+        }
         actions={
-          <Button
-            variant="secondary"
-            size="md"
-            disabled
-            title="Forecast generation will be enabled when the ML engine is implemented in Stage 4."
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            Generate forecast (Stage 4)
-          </Button>
+          <div className="flex items-center gap-2">
+            <select
+              value={horizon}
+              onChange={(e) => setHorizon(Number(e.target.value))}
+              className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
+              aria-label="Forecast horizon"
+            >
+              {[1, 2, 3, 6, 12].map((h) => (
+                <option key={h} value={h}>{h} month{h > 1 ? 's' : ''}</option>
+              ))}
+            </select>
+            <Button variant="secondary" size="sm" onClick={() => void load(horizon)} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh
+            </Button>
+          </div>
         }
       />
 
-      {intelligenceLoading && forecastRuns.length === 0 ? (
-        <div className="space-y-3">
-          <LoadingSkeleton className="h-28 w-full" />
-          <LoadingSkeleton className="h-28 w-full" />
+      {loading && !data ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <LoadingSkeleton className="h-72" />
+          <LoadingSkeleton className="h-72" />
+          <LoadingSkeleton className="h-72" />
+          <LoadingSkeleton className="h-72" />
         </div>
-      ) : intelligenceError && forecastRuns.length === 0 ? (
-        <ErrorState
-          title="Unable to load forecasts"
-          description={intelligenceError}
-          onRetry={() => void loadIntelligenceData()}
-        />
-      ) : forecastRuns.length === 0 ? (
-        <EmptyState
-          title="No persisted forecast runs"
-          description="Forecast generation is not yet available in Stage 2. When the Stage 4 ML forecasting engine runs, persisted predictions and confidence bounds will appear here."
-          action={
-            <div className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
-              <LineChart className="h-4 w-4 text-accent" aria-hidden="true" />
-              <span>No fabricated predictions are displayed.</span>
-            </div>
-          }
-        />
-      ) : (
-        <div className="space-y-4">
-          {forecastRuns.map((run) => (
-            <section
-              key={run.id}
-              className="rounded-lg border border-border bg-surface p-5 shadow-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold capitalize text-text-primary">
-                    {run.forecast_type.replace(/_/g, ' ')} ({run.forecast_horizon} days)
-                  </h2>
-                  <p className="text-xs text-text-secondary">
-                    Model {run.model_version} · Generated {formatShortDate(run.generated_at)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <FinancialStatusIndicator label={run.provenance} tone="warning" />
-                  <FinancialStatusIndicator label={run.execution_status} tone="neutral" />
-                </div>
-              </div>
-              {run.values.length > 0 && (
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-border text-text-secondary">
-                      <tr>
-                        <th className="py-2 pr-4">Date</th>
-                        <th className="py-2 pr-4 text-right">Predicted</th>
-                        <th className="py-2 pr-4 text-right">Lower Bound</th>
-                        <th className="py-2 text-right">Upper Bound</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {run.values.map((v) => (
-                        <tr key={v.id}>
-                          <td className="py-2 pr-4 tabular-nums">
-                            {formatShortDate(v.forecast_date)}
-                          </td>
-                          <td className="py-2 pr-4 text-right font-medium">
-                            <FinancialValue
-                              amountMinor={decimalStringToMinor(v.predicted_value)}
-                              currency={user.preferredCurrency}
-                            />
-                          </td>
-                          <td className="py-2 pr-4 text-right text-text-secondary">
-                            <FinancialValue
-                              amountMinor={decimalStringToMinor(v.lower_bound)}
-                              currency={user.preferredCurrency}
-                            />
-                          </td>
-                          <td className="py-2 text-right text-text-secondary">
-                            <FinancialValue
-                              amountMinor={decimalStringToMinor(v.upper_bound)}
-                              currency={user.preferredCurrency}
-                            />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
-      )}
+      ) : error && !data ? (
+        <ErrorState title="Unable to load forecasts" description={error} onRetry={() => void load(horizon)} />
+      ) : data ? (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ForecastCard result={data.expenses} title="Monthly Expenses Forecast" />
+            <ForecastCard result={data.income} title="Monthly Income Forecast" />
+            <ForecastCard result={data.savings} title="Monthly Savings Forecast" />
+            <ForecastCard result={data.cash_flow} title="Cash Flow Forecast" />
+          </div>
+          {data.net_worth && (
+            <ForecastCard result={data.net_worth} title="Net Worth Projection" />
+          )}
+          <p className="text-[11px] text-text-secondary">
+            Forecasts use Linear Regression, Random Forest, and Gradient Boosting evaluated by MAE on
+            a time-based hold-out split. Uncertainty band = ±1.5σ of training residuals. Predictions
+            are clearly distinguished from actual values and require sufficient historical data.
+          </p>
+        </>
+      ) : null}
     </div>
   );
 }
