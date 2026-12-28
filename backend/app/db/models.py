@@ -31,17 +31,21 @@ from app.modules.genai.models import (
 )
 from app.modules.intelligence.models import (
     ActionEvidence,
+    ActionHistory,
     ActionPlan,
     ActionTask,
     FinancialScenario,
     FinancialSnapshot,
     ForecastRun,
     ForecastValue,
+    OutcomeVerification,
+    RecommendationEffectiveness,
     ScenarioStrategy,
     TaxAssessment,
     TaxReserve,
     TaxReserveAllocation,
 )
+from app.modules.ml.models import MlPredictionLog
 from app.modules.twin.models import (
     Asset,
     AssetValuation,
@@ -55,6 +59,7 @@ from app.modules.users.models import User, UserPreference
 __all__ = [
     "AccountBalanceSnapshot",
     "ActionEvidence",
+    "ActionHistory",
     "ExtractedRecord",
     "ExtractionRun",
     "ActionPlan",
@@ -87,7 +92,10 @@ __all__ = [
     "IncomeSource",
     "Liability",
     "LiabilityBalanceSnapshot",
+    "MlPredictionLog",
     "MonthlyAnalytics",
+    "OutcomeVerification",
+    "RecommendationEffectiveness",
     "RecurringCommitment",
     "ScenarioStrategy",
     "TaxAssessment",

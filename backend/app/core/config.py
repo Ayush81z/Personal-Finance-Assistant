@@ -88,6 +88,37 @@ class Settings(BaseSettings):
     spark_shuffle_partitions: int = Field(default=4, ge=1, le=200, alias="SPARK_SHUFFLE_PARTITIONS")
     spark_ui_port: int = Field(default=4040, ge=1024, le=65535, alias="SPARK_UI_PORT")
 
+    # Stage 14 - Groq Generative AI Assistant Settings
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    groq_api_base_url: str = Field(
+        default="https://api.groq.com/openai/v1", alias="GROQ_API_BASE_URL"
+    )
+    groq_model_preferences: list[str] = Field(
+        default_factory=lambda: [
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+        ],
+        alias="GROQ_MODEL_PREFERENCES",
+    )
+    groq_model_cache_ttl_seconds: int = Field(
+        default=300, ge=0, le=86400, alias="GROQ_MODEL_CACHE_TTL_SECONDS"
+    )
+    groq_timeout_seconds: float = Field(
+        default=30.0, ge=1.0, le=120.0, alias="GROQ_TIMEOUT_SECONDS"
+    )
+    groq_max_tokens: int = Field(default=1200, ge=64, le=8192, alias="GROQ_MAX_TOKENS")
+    groq_temperature: float = Field(default=0.2, ge=0.0, le=2.0, alias="GROQ_TEMPERATURE")
+    groq_max_history_messages: int = Field(
+        default=20, ge=1, le=100, alias="GROQ_MAX_HISTORY_MESSAGES"
+    )
+    groq_max_tool_rounds: int = Field(default=4, ge=1, le=10, alias="GROQ_MAX_TOOL_ROUNDS")
+    groq_allow_preview_models: bool = Field(
+        default=False, alias="GROQ_ALLOW_PREVIEW_MODELS"
+    )
+
     @field_validator("database_url", mode="before")
     @classmethod
     def _normalise_database_url(cls, value: str | None) -> str | None:
@@ -135,6 +166,31 @@ class Settings(BaseSettings):
     @classmethod
     def _normalise_extensions(cls, value: list[str]) -> list[str]:
         return [ext.strip().lower().lstrip(".") for ext in value if ext.strip()]
+
+    @field_validator("groq_api_key", mode="before")
+    @classmethod
+    def _empty_groq_key_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("groq_api_base_url")
+    @classmethod
+    def _validate_groq_base_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if not cleaned.startswith(("https://", "http://")):
+            raise ValueError("GROQ_API_BASE_URL must be an http(s) URL.")
+        return cleaned
+
+    @field_validator("groq_model_preferences")
+    @classmethod
+    def _normalise_groq_models(cls, value: list[str]) -> list[str]:
+        seen: list[str] = []
+        for item in value:
+            model = str(item).strip()
+            if model and model not in seen:
+                seen.append(model)
+        return seen
 
     @property
     def max_upload_size_bytes(self) -> int:

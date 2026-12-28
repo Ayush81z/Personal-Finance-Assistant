@@ -14,6 +14,7 @@ import { DocumentsPage } from '@/pages/DocumentsPage';
 import { FinancialTwinPage } from '@/pages/FinancialTwinPage';
 import { ForecastsPage } from '@/pages/ForecastsPage';
 import { IncomeExpensesPage } from '@/pages/IncomeExpensesPage';
+import { LandingPage } from '@/pages/LandingPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { RegisterPage } from '@/pages/RegisterPage';
@@ -37,7 +38,6 @@ function ProtectedAppRoutes() {
       }}
     >
       <Routes>
-        <Route path="/" element={<Navigate to="/overview" replace />} />
         <Route path="/overview" element={<OverviewPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/income-expenses" element={<IncomeExpensesPage />} />
@@ -67,6 +67,7 @@ export function App() {
             <FinancialStoreProvider>
               <BrowserRouter>
                 <Routes>
+                  <Route path="/" element={<LandingPage />} />
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
                   <Route
