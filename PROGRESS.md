@@ -95,6 +95,14 @@
   - Added `docs/azure-deployment.md` with step-by-step GitHub/Azure/Supabase/Groq configuration. No paid Azure resources were provisioned.
   - Tests: `tests/test_stage15_deployment.py`.
 
+- [x] **Azure Cloud Architecture Implementation**:
+  - Added Azure Blob Storage adapter (`STORAGE_PROVIDER=azure_blob`) behind the existing documented storage interface, with streaming SHA-256, size limits, key validation, delete/orphan listing, and private container support.
+  - Added dual PostgreSQL support: Azure PostgreSQL primary (`AZURE_DATABASE_URL`) and Supabase PostgreSQL fallback/mirror (`SUPABASE_DATABASE_URL`); reads try Azure first and fall back on connection failure, primary writes are replayed to Supabase via ORM/Core write capture, and fallback writes are queued for Azure recovery. Alembic migrates both URLs.
+  - Added Dockerfile, `.dockerignore`, `docker-compose.yml`, guarded ACR/Container Apps provisioning script, and optional gated container deployment workflow job.
+  - Added Azure Functions BlobTrigger app + packaging script for uploaded-document processing (`app.modules.extraction.worker`).
+  - Added optional Azure Monitor/Application Insights OpenTelemetry setup via `APPLICATIONINSIGHTS_CONNECTION_STRING`.
+  - Extended guarded `azure_setup.sh` with Blob Storage, Log Analytics/Application Insights, Key Vault secret storage, dual database settings, and Cost Management monthly budget/alert deployment.
+  - Updated production/local env examples and Azure deployment/architecture docs. Identity/permissions/IAM/Entra/RBAC/managed identities intentionally excluded. Tests: `tests/test_azure_cloud_architecture.py`.
 - [x] **Stage 16 - Final Integration, Testing and Presentation**:
   - Restored missing tracked `app/infrastructure/storage.py` / `__init__.py` storage adapter required by document upload and app import.
   - Added `tests/test_stage16_final_verification.py` covering: all 15 functional areas exposed in OpenAPI/artifacts, authentication protection on core endpoints, password hashing/JWT tamper rejection, AI disabled-without-key/no-secret exposure, AI tool allowlist, no committed Groq secrets, controlled-portfolio net worth/liquidity/reserved cash, monthly surplus/savings rate, debt payoff strategy comparison, tax calculation/regime comparison, forecast trend accuracy, ML risk classification/clustering determinism, optimisation recommendation calculations, outcome verification, document storage/import inference, and PySpark ETL job surface.

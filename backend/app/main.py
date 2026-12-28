@@ -11,6 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger, request_id_ctx
 from app.db.session import get_database_manager, reset_database_manager
+from app.infrastructure.monitoring import configure_monitoring
 
 
 @asynccontextmanager
@@ -42,6 +43,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     settings = settings_override or get_settings()
     configure_logging(settings.log_level)
+    configure_monitoring(settings)
     logger = get_logger(__name__)
 
     app = FastAPI(
