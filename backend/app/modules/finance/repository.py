@@ -10,7 +10,7 @@ from app.modules.finance.models import (
     Transaction,
     TransactionCategory,
 )
-from sqlalchemy import asc, desc, func, or_, select
+from sqlalchemy import asc, case, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 
@@ -86,26 +86,71 @@ class FinanceRepository:
         )
         return rows, total
 
+    def get_latest_balance_snapshots_map(
+        self, user_id: UUID, account_ids: list[UUID]
+    ) -> dict[UUID, AccountBalanceSnapshot]:
+        if not account_ids:
+            return {}
+        rows = self._session.scalars(
+            select(AccountBalanceSnapshot)
+            .where(
+                AccountBalanceSnapshot.user_id == user_id,
+                AccountBalanceSnapshot.account_id.in_(account_ids),
+            )
+            .order_by(
+                AccountBalanceSnapshot.account_id.asc(),
+                AccountBalanceSnapshot.balance_date.desc(),
+                AccountBalanceSnapshot.created_at.desc(),
+                AccountBalanceSnapshot.id.desc(),
+            )
+        ).all()
+        latest: dict[UUID, AccountBalanceSnapshot] = {}
+        for row in rows:
+            latest.setdefault(row.account_id, row)
+        return latest
+
     def get_net_flow_after_date(self, user_id: UUID, account_id: UUID, after_date: date) -> Decimal:
-        credit_sum = self._session.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        signed_amount = case(
+            (Transaction.direction == "credit", Transaction.amount),
+            (Transaction.direction == "debit", -Transaction.amount),
+            else_=Decimal("0"),
+        )
+        net = self._session.scalar(
+            select(func.coalesce(func.sum(signed_amount), 0)).where(
                 Transaction.user_id == user_id,
                 Transaction.account_id == account_id,
                 Transaction.archived_at.is_(None),
                 Transaction.transaction_date > after_date,
-                Transaction.direction == "credit",
+                Transaction.direction.in_(("credit", "debit")),
             )
-        ) or Decimal("0")
-        debit_sum = self._session.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        )
+        return Decimal(net or 0)
+
+    def get_net_flows_after_dates_map(
+        self, user_id: UUID, account_dates: dict[UUID, date]
+    ) -> dict[UUID, Decimal]:
+        if not account_dates:
+            return {}
+        min_date = min(account_dates.values())
+        rows = self._session.execute(
+            select(
+                Transaction.account_id,
+                Transaction.transaction_date,
+                Transaction.direction,
+                Transaction.amount,
+            ).where(
                 Transaction.user_id == user_id,
-                Transaction.account_id == account_id,
+                Transaction.account_id.in_(list(account_dates.keys())),
                 Transaction.archived_at.is_(None),
-                Transaction.transaction_date > after_date,
-                Transaction.direction == "debit",
+                Transaction.transaction_date > min_date,
+                Transaction.direction.in_(("credit", "debit")),
             )
-        ) or Decimal("0")
-        return Decimal(credit_sum) - Decimal(debit_sum)
+        ).all()
+        totals: dict[UUID, Decimal] = {aid: Decimal("0") for aid in account_dates}
+        for aid, t_date, direction, amount in rows:
+            if t_date > account_dates[aid]:
+                totals[aid] += Decimal(amount) if direction == "credit" else -Decimal(amount)
+        return totals
 
     # --- Categories ---
     def list_categories(self, user_id: UUID) -> list[TransactionCategory]:

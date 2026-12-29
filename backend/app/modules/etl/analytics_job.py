@@ -11,7 +11,7 @@ from uuid import UUID
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.modules.etl.models import MonthlyAnalytics
-from app.modules.etl.spark_session import build_spark_session
+from app.modules.etl.spark_session import build_spark_session, get_shared_spark_session
 from app.modules.finance.models import Transaction, TransactionCategory
 from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
@@ -86,8 +86,13 @@ def run_monthly_analytics_etl(
             print("No transactions found in PostgreSQL for PySpark analytics ETL.")
         return []
 
-    owns_spark = spark is None
-    active_spark = spark or build_spark_session(settings)
+    owns_spark = spark is None and (verbose or keep_ui_seconds > 0)
+    if spark is not None:
+        active_spark = spark
+    elif owns_spark:
+        active_spark = build_spark_session(settings, enable_ui=True)
+    else:
+        active_spark = get_shared_spark_session(settings)
 
     try:
         raw_df = active_spark.createDataFrame(rows, schema=TXN_ANALYTICS_SCHEMA)

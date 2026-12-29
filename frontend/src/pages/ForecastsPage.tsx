@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
 import { getForecast } from '@/api/forecast.api';
 import type { ForecastResultSchema, FullForecastResponse } from '@/api/types';
@@ -129,6 +130,7 @@ function ForecastCard({ result, title }: { result: ForecastResultSchema; title: 
 export function ForecastsPage() {
   const [data, setData] = useState<FullForecastResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingSpark, setRefreshingSpark] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [horizon, setHorizon] = useState(3);
 
@@ -146,6 +148,19 @@ export function ForecastsPage() {
     },
     [],
   );
+
+  const handleRefreshSpark = useCallback(async () => {
+    setRefreshingSpark(true);
+    setError(null);
+    try {
+      await documentsApi.refreshMonthlyAnalytics();
+      await load(horizon);
+    } catch (err) {
+      setError(formatApiErrorMessage(err, 'Unable to run PySpark analytics ETL.'));
+    } finally {
+      setRefreshingSpark(false);
+    }
+  }, [horizon, load]);
 
   useEffect(() => {
     void load(horizon);
@@ -176,6 +191,18 @@ export function ForecastsPage() {
                 <option key={h} value={h}>{h} month{h > 1 ? 's' : ''}</option>
               ))}
             </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleRefreshSpark()}
+              disabled={refreshingSpark || loading}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshingSpark ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {refreshingSpark ? 'Running PySpark…' : 'Run PySpark Analytics'}
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => void load(horizon)} disabled={loading}>
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
               Refresh

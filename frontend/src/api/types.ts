@@ -212,6 +212,7 @@ export interface TransactionUpdateRequest {
   transaction_type?: BackendTransactionType;
   principal_amount?: string | null;
   interest_amount?: string | null;
+  verification_status?: 'needs_review' | 'verified' | 'corrected';
   notes?: string | null;
 }
 
@@ -471,6 +472,7 @@ export interface DocumentUpdateRequest {
   document_type?: string;
   period_start?: string | null;
   period_end?: string | null;
+  verification_status?: 'needs_review' | 'verified' | 'corrected';
 }
 
 export type BackendRecordLinkType =

@@ -39,7 +39,9 @@ class DatabaseManager:
         self._primary_url = settings.primary_database_url
         self._fallback_url = settings.fallback_database_url
         self._primary_failed_until = 0.0
+        self._primary_verified_until = 0.0
         self._mirror_lock = threading.Lock()
+        self._mirror_executor_lock = threading.Lock()
         self._pending_mirror_batches: dict[str, list[list[WriteOperation]]] = {
             "primary": [],
             "fallback": [],
@@ -64,6 +66,7 @@ class DatabaseManager:
         return create_engine(
             url,
             pool_pre_ping=True,
+            pool_recycle=300,
             pool_size=self._settings.db_pool_size,
             max_overflow=self._settings.db_max_overflow,
             connect_args=connect_args,
@@ -107,14 +110,20 @@ class DatabaseManager:
     def _mark_primary_failure(self) -> None:
         cooldown = self._settings.db_primary_failure_cooldown_seconds
         self._primary_failed_until = time.monotonic() + cooldown
+        self._primary_verified_until = 0.0
 
     def _primary_is_available(self) -> bool:
         if self.engine is None:
             return False
-        if time.monotonic() < self._primary_failed_until:
+        now = time.monotonic()
+        if now < self._primary_failed_until:
             return False
+        # Avoid an extra SELECT 1 round-trip on every request while healthy.
+        if now < self._primary_verified_until:
+            return True
         if self._ping_engine(self.engine):
             self._primary_failed_until = 0.0
+            self._primary_verified_until = now + self._settings.db_primary_failure_cooldown_seconds
             return True
         self._mark_primary_failure()
         if self.fallback_engine is not None:
@@ -190,6 +199,24 @@ class DatabaseManager:
             with self._mirror_lock:
                 self._pending_mirror_batches[target].append(operations)
 
+    def _mirror_or_queue_async(self, target: str, operations: list[WriteOperation]) -> None:
+        if not operations:
+            return
+        if self._settings.app_env == "testing":
+            # Keep deterministic synchronous replay during unit tests.
+            self._mirror_or_queue(target, operations)
+            return
+
+        def _worker() -> None:
+            with self._mirror_executor_lock:
+                self._mirror_or_queue(target, operations)
+
+        threading.Thread(
+            target=_worker,
+            name=f"db-mirror-{target}",
+            daemon=True,
+        ).start()
+
     def _queue_mirror(self, target: str, operations: list[WriteOperation]) -> None:
         if not operations:
             return
@@ -226,7 +253,7 @@ class DatabaseManager:
                 raise
             finally:
                 session.close()
-            self._mirror_or_queue("fallback", capture.operations)
+            self._mirror_or_queue_async("fallback", capture.operations)
             return
 
         if self.fallback_session_factory is None:

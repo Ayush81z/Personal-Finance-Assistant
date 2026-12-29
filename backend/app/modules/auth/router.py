@@ -27,7 +27,7 @@ def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> N
         value=token,
         httponly=True,
         secure=settings.auth_cookie_secure,
-        samesite="lax",
+        samesite="none" if settings.auth_cookie_secure else "lax",
         max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
         path=f"{settings.api_prefix}/auth",
     )
@@ -36,6 +36,9 @@ def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> N
 def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="none" if settings.auth_cookie_secure else "lax",
         path=f"{settings.api_prefix}/auth",
     )
 

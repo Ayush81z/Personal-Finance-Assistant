@@ -47,11 +47,26 @@ class FinanceService:
         self._session = session
         self._repo = repo
 
-    def _to_account_response(self, user_id: UUID, acc: FinancialAccount) -> AccountResponse:
-        latest = self._repo.get_latest_balance_snapshot(user_id, acc.id)
+    def _to_account_response(
+        self,
+        user_id: UUID,
+        acc: FinancialAccount,
+        *,
+        latest_snapshot: AccountBalanceSnapshot | None | object = ...,
+        net_flow: Decimal | None = None,
+    ) -> AccountResponse:
+        latest = (
+            self._repo.get_latest_balance_snapshot(user_id, acc.id)
+            if latest_snapshot is ...
+            else latest_snapshot
+        )
         calculated: Decimal | None = None
         if latest is not None:
-            delta = self._repo.get_net_flow_after_date(user_id, acc.id, latest.balance_date)
+            delta = (
+                self._repo.get_net_flow_after_date(user_id, acc.id, latest.balance_date)
+                if net_flow is None
+                else net_flow
+            )
             calculated = round_money(latest.balance + delta)
         return AccountResponse(
             id=acc.id,
@@ -71,6 +86,25 @@ class FinanceService:
             updated_at=acc.updated_at,
         )
 
+    def _to_account_responses_batch(
+        self, user_id: UUID, accounts: list[FinancialAccount]
+    ) -> list[AccountResponse]:
+        if not accounts:
+            return []
+        account_ids = [a.id for a in accounts]
+        latest_map = self._repo.get_latest_balance_snapshots_map(user_id, account_ids)
+        dates_map = {aid: snap.balance_date for aid, snap in latest_map.items()}
+        flows_map = self._repo.get_net_flows_after_dates_map(user_id, dates_map)
+        return [
+            self._to_account_response(
+                user_id,
+                acc,
+                latest_snapshot=latest_map.get(acc.id),
+                net_flow=flows_map.get(acc.id, Decimal("0")),
+            )
+            for acc in accounts
+        ]
+
     # --- Accounts ---
     def list_accounts(
         self, user_id: UUID, params: PaginationParams, *, include_archived: bool = False
@@ -79,7 +113,7 @@ class FinanceService:
             user_id, include_archived=include_archived, offset=params.offset, limit=params.page_size
         )
         return PaginatedResponse.create(
-            items=[self._to_account_response(user_id, a) for a in rows],
+            items=self._to_account_responses_batch(user_id, rows),
             total=total,
             page=params.page,
             page_size=params.page_size,
@@ -396,6 +430,7 @@ class FinanceService:
             )
 
         # Keep transfer legs consistent on shared fields
+        explicit_status = data.get("verification_status")
         if txn.transfer_group_id is not None:
             legs = self._repo.list_transfer_legs(user_id, txn.transfer_group_id)
             for leg in legs:
@@ -407,7 +442,9 @@ class FinanceService:
                     leg.description = data["description"].strip()
                 if "notes" in data:
                     leg.notes = data["notes"]
-                if leg.provenance == "imported":
+                if explicit_status is not None:
+                    leg.verification_status = explicit_status
+                elif leg.provenance == "imported":
                     leg.verification_status = "corrected"
         else:
             for field, value in data.items():
@@ -416,7 +453,7 @@ class FinanceService:
                 elif field == "description" and isinstance(value, str):
                     value = value.strip()
                 setattr(txn, field, value)
-            if txn.provenance == "imported":
+            if explicit_status is None and txn.provenance == "imported":
                 txn.verification_status = "corrected"
 
         self._session.flush()

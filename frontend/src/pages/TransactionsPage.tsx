@@ -516,17 +516,27 @@ export function TransactionsPage() {
           setEditingManualTxn(txn);
           setFormOpen(true);
         }}
-        onUpdateTransaction={(id, categoryName) => {
+        onUpdateTransaction={(id, categoryName, reviewStatus) => {
           const cat = categories.find((c) => c.name === categoryName);
           void updateTransaction(id, {
             category: categoryName,
             categoryId: cat?.id ?? null,
-          });
-          pushToast({
-            title: 'Transaction updated',
-            description: `Category updated to ${categoryName}.`,
-            tone: 'positive',
-          });
+            reviewStatus,
+          })
+            .then(() => {
+              pushToast({
+                title: 'Transaction updated',
+                description: `Saved as ${reviewStatus.replace('_', ' ')} (${categoryName}).`,
+                tone: 'positive',
+              });
+            })
+            .catch(() => {
+              pushToast({
+                title: 'Update failed',
+                description: 'Could not save transaction changes.',
+                tone: 'negative',
+              });
+            });
         }}
       />
 

@@ -60,10 +60,10 @@ class Settings(BaseSettings):
     jwt_issuer: str = Field(default="fiscally-api", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="fiscally-client", alias="JWT_AUDIENCE")
     access_token_expire_minutes: int = Field(
-        default=15, ge=1, le=120, alias="ACCESS_TOKEN_EXPIRE_MINUTES"
+        default=60, ge=1, le=1440, alias="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
     refresh_token_expire_days: int = Field(
-        default=7, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS"
+        default=30, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS"
     )
     auth_cookie_secure: bool = Field(default=False, alias="AUTH_COOKIE_SECURE")
 

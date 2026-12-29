@@ -1,0 +1,11 @@
+Date,Description,Reference,Debit,Credit,Balance
+2026-12-01,Salary Credit - Acme Tech Pvt Ltd,SAL20261201,,150000.00,320000.00
+2026-12-03,Apartment Rent - Indiranagar,RENT202612,32000.00,,288000.00
+2026-12-05,Car Loan EMI - HDFC Auto,EMI20261205,18000.00,,270000.00
+2026-12-08,BESCOM Electricity & JioFiber Bill,UTIL20261208,4550.00,,265450.00
+2026-12-10,Mutual Fund SIP - Nifty 50 Index,SIP20261210,25000.00,,240450.00
+2026-12-12,Freelance Retainer - Northstar Advisory,INV20261212,,35000.00,275450.00
+2026-12-15,DMart & BigBasket Groceries,GROC20261215,12850.00,,262600.00
+2026-12-18,Swiggy & Weekend Dining,FOOD20261218,4920.00,,257680.00
+2026-12-20,AWS Cloud & Productivity Tools,CLD20261220,3800.00,,253880.00
+2026-12-24,Health Insurance Premium - Family Floater,INS20261224,6500.00,,247380.00

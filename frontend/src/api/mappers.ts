@@ -368,6 +368,7 @@ export function mapDocument(dto: DocumentResponse): FinancialDocument {
   const statusMap: Record<string, FinancialDocument['status']> = {
     verified: 'verified',
     needs_review: 'needs_review',
+    corrected: 'corrected',
     missing: 'missing',
   };
   const period =
