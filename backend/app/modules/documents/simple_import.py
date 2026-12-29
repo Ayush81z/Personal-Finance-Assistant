@@ -323,6 +323,7 @@ class SimpleImportService:
         batch = self._doc_repo.get_latest_import_batch_for_document(user_id, doc.id)
 
         imported_count = 0
+        skipped_existing = 0
         for row in preview.records:
             if row.status != "valid" or row.transaction_date is None or row.amount is None or row.direction is None:
                 continue
@@ -334,6 +335,7 @@ class SimpleImportService:
                 )
             )
             if already is not None:
+                skipped_existing += 1
                 continue
 
             txn = Transaction(
@@ -362,14 +364,16 @@ class SimpleImportService:
             imported_count += 1
 
         now_utc = datetime.now(UTC)
+        total_duplicates = preview.duplicate_count + skipped_existing
         doc.processing_status = "extracted"
         doc.verification_status = "verified"
         if batch is not None:
-            batch.total_records = preview.total_extracted
             batch.accepted_records = imported_count
-            batch.duplicate_records = preview.duplicate_count
+            batch.duplicate_records = total_duplicates
             batch.rejected_records = preview.invalid_count
             batch.review_required_records = 0
+            # Keep total_records consistent with ck_import_batches_counts_partition.
+            batch.total_records = imported_count + total_duplicates + preview.invalid_count
             batch.processing_status = "completed"
             batch.completed_at = now_utc
 
@@ -378,7 +382,7 @@ class SimpleImportService:
             document_id=doc.id,
             import_batch_id=batch.id if batch else None,
             imported_count=imported_count,
-            skipped_duplicates=preview.duplicate_count,
+            skipped_duplicates=total_duplicates,
             skipped_invalid=preview.invalid_count,
             processing_status=batch.processing_status if batch else "completed",
         )

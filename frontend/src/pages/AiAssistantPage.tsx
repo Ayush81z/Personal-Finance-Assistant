@@ -36,6 +36,18 @@ const FALLBACK_SUGGESTIONS = [
   'Am I on track to reach my financial goal?',
 ];
 
+function formatCleanAssistantText(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/^```\w*\n?|```$/g, '').trim())
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\s*\/\/\s*/g, ' — ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function formatTimestamp(value: string): string {
   try {
     const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`;
@@ -100,6 +112,143 @@ function formatProposalValue(key: string, value: unknown): string {
     return value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
   }
   return formatSourceValue(value);
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = trimmed
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function splitTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => formatCleanAssistantText(c.trim()));
+}
+
+function isNumericCell(value: string): boolean {
+  const cleaned = value.trim();
+  if (!cleaned) return false;
+  if (/^(no change|n\/a|-|–|—)$/i.test(cleaned)) return true;
+  return /^[+\-–—]?\s*₹?\s*[\d,]+(\.\d+)?%?$/.test(cleaned);
+}
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'table'; headers: string[]; rows: string[][] };
+
+function parseAssistantBlocks(rawText: string): ContentBlock[] {
+  const lines = rawText.split(/\r?\n/);
+  const blocks: ContentBlock[] = [];
+  let textBuffer: string[] = [];
+
+  const flushText = () => {
+    const joined = formatCleanAssistantText(textBuffer.join('\n'));
+    if (joined) {
+      blocks.push({ type: 'text', text: joined });
+    }
+    textBuffer = [];
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    const nextLine = lines[i + 1] ?? '';
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparatorLine(nextLine)) {
+      flushText();
+      const headers = splitTableCells(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && (lines[i] ?? '').trim().includes('|')) {
+        rows.push(splitTableCells(lines[i] ?? ''));
+        i += 1;
+      }
+      blocks.push({ type: 'table', headers, rows });
+      continue;
+    }
+    textBuffer.push(line);
+    i += 1;
+  }
+  flushText();
+  return blocks;
+}
+
+function AssistantMessageContent({ content }: { content: string }) {
+  const blocks = parseAssistantBlocks(content);
+  if (blocks.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-2.5 text-sm leading-relaxed text-text-primary">
+      {blocks.map((block, idx) => {
+        if (block.type === 'text') {
+          return (
+            <p key={`text-${idx}`} className="whitespace-pre-wrap break-words">
+              {block.text}
+            </p>
+          );
+        }
+        return (
+          <div
+            key={`table-${idx}`}
+            className="overflow-x-auto rounded-md border border-border bg-surface"
+          >
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-border bg-surface-subtle/70">
+                  {block.headers.map((header, hIdx) => {
+                    const numericCol =
+                      hIdx > 0 &&
+                      block.rows.some((row) => isNumericCell(row[hIdx] ?? ''));
+                    return (
+                      <th
+                        key={`th-${hIdx}`}
+                        className={`px-3 py-2 font-semibold text-text-primary ${
+                          numericCol ? 'text-right whitespace-nowrap' : 'text-left'
+                        }`}
+                      >
+                        {header}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {block.rows.map((row, rIdx) => (
+                  <tr key={`tr-${rIdx}`} className="hover:bg-surface-subtle/40">
+                    {block.headers.map((_, cIdx) => {
+                      const cell = row[cIdx] ?? '';
+                      const numericCol =
+                        cIdx > 0 &&
+                        block.rows.some((r) => isNumericCell(r[cIdx] ?? ''));
+                      return (
+                        <td
+                          key={`td-${rIdx}-${cIdx}`}
+                          className={`px-3 py-2 ${
+                            cIdx === 0 ? 'font-medium text-text-primary' : 'text-text-secondary'
+                          } ${numericCol ? 'text-right tabular-nums whitespace-nowrap' : 'text-left'}`}
+                        >
+                          {cell}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function SourceFiguresPanel({ sources }: { sources: SourceFigureResponse[] }) {
@@ -264,9 +413,7 @@ function ChatMessageBubble({
         <Bot className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1 rounded-lg border border-border bg-bg px-3.5 py-2.5">
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-primary">
-          {message.content}
-        </p>
+        <AssistantMessageContent content={message.content} />
 
         {pendingAction && (
           <ActionProposalPanel
