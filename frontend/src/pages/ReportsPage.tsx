@@ -197,6 +197,78 @@ function SourceFiguresPanel({ sources }: { sources: SourceFigureResponse[] }) {
   );
 }
 
+function cleanReadableText(value: string): string {
+  return value
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\s*\/\/\s*/g, ' — ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function parseEmbeddedReportJson(rawSummary: string): {
+  summary: string;
+  sections?: GeneratedReportSection[];
+  focus?: string[];
+} {
+  let candidate = rawSummary.trim();
+  if (!candidate.startsWith('{') && !candidate.startsWith('```')) {
+    return { summary: cleanReadableText(candidate) };
+  }
+  if (candidate.startsWith('```')) {
+    candidate = candidate.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    try {
+      const parsed = JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        const extractedSummary =
+          typeof parsed.executive_summary === 'string'
+            ? parsed.executive_summary
+            : typeof parsed.summary === 'string'
+              ? parsed.summary
+              : '';
+        const extractedSections = Array.isArray(parsed.sections)
+          ? parsed.sections.filter(
+              (s): s is GeneratedReportSection =>
+                Boolean(s) && typeof s === 'object' && typeof (s as GeneratedReportSection).content === 'string',
+            )
+          : undefined;
+        const extractedFocus = Array.isArray(parsed.recommended_focus)
+          ? parsed.recommended_focus.filter((item): item is string => typeof item === 'string')
+          : undefined;
+        if (extractedSummary) {
+          return {
+            summary: cleanReadableText(extractedSummary),
+            sections: extractedSections,
+            focus: extractedFocus,
+          };
+        }
+      }
+    } catch {
+      // Fall through to partial JSON regex extraction below.
+    }
+  }
+  const partialMatch = candidate.match(/"executive_summary"\s*:\s*"((?:\\.|[^"\\])*)"/);
+  if (partialMatch && partialMatch[1]) {
+    try {
+      return { summary: cleanReadableText(JSON.parse(`"${partialMatch[1]}"`) as string) };
+    } catch {
+      return {
+        summary: cleanReadableText(partialMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')),
+      };
+    }
+  }
+  return {
+    summary:
+      'Executive summary could not be formatted automatically. Review the sections and source figures below.',
+  };
+}
+
 function ReportContent({ content }: { content: GeneratedReportContent | null }) {
   if (!content || typeof content !== 'object') {
     return (
@@ -206,8 +278,10 @@ function ReportContent({ content }: { content: GeneratedReportContent | null }) 
     );
   }
 
-  const summary = typeof content.executive_summary === 'string' ? content.executive_summary : '';
-  const sections: GeneratedReportSection[] = Array.isArray(content.sections)
+  const rawSummary = typeof content.executive_summary === 'string' ? content.executive_summary : '';
+  const embedded = rawSummary ? parseEmbeddedReportJson(rawSummary) : { summary: '' };
+  const summary = embedded.summary;
+  const rawSections: GeneratedReportSection[] = Array.isArray(content.sections)
     ? content.sections.filter(
         (section): section is GeneratedReportSection =>
           Boolean(section) &&
@@ -215,9 +289,12 @@ function ReportContent({ content }: { content: GeneratedReportContent | null }) 
           typeof section.content === 'string',
       )
     : [];
-  const focus = Array.isArray(content.recommended_focus)
+  const sections =
+    embedded.sections && embedded.sections.length > 0 ? embedded.sections : rawSections;
+  const rawFocus = Array.isArray(content.recommended_focus)
     ? content.recommended_focus.filter((item): item is string => typeof item === 'string')
     : [];
+  const focus = embedded.focus && embedded.focus.length > 0 ? embedded.focus : rawFocus;
   const sources: SourceFigureResponse[] = Array.isArray(content.source_figures)
     ? content.source_figures.filter(
         (source): source is SourceFigureResponse =>
@@ -268,14 +345,14 @@ function ReportContent({ content }: { content: GeneratedReportContent | null }) 
                 {section.title || SECTION_LABELS[section.key] || section.key}
               </h3>
               <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
-                {section.content}
+                {cleanReadableText(section.content)}
               </p>
               {Array.isArray(section.highlights) && section.highlights.length > 0 && (
                 <ul className="mt-2.5 list-disc space-y-1 pl-5 text-xs text-text-secondary">
                   {section.highlights
                     .filter((item): item is string => typeof item === 'string' && item.length > 0)
                     .map((item, index) => (
-                      <li key={`${section.key}-${index}`}>{item}</li>
+                      <li key={`${section.key}-${index}`}>{cleanReadableText(item)}</li>
                     ))}
                 </ul>
               )}
@@ -287,7 +364,7 @@ function ReportContent({ content }: { content: GeneratedReportContent | null }) 
               <h3 className="text-sm font-semibold text-text-primary">Recommended focus</h3>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-text-secondary">
                 {focus.map((item, index) => (
-                  <li key={`focus-${index}`}>{item}</li>
+                  <li key={`focus-${index}`}>{cleanReadableText(item)}</li>
                 ))}
               </ul>
             </section>

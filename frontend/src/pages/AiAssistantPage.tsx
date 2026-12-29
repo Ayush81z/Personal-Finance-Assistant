@@ -36,6 +36,18 @@ const FALLBACK_SUGGESTIONS = [
   'Am I on track to reach my financial goal?',
 ];
 
+function formatCleanAssistantText(text: string): string {
+  return text
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/^```\w*\n?|```$/g, '').trim())
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/\s*\/\/\s*/g, ' — ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function formatTimestamp(value: string): string {
   try {
     const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`;
@@ -100,6 +112,218 @@ function formatProposalValue(key: string, value: unknown): string {
     return value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
   }
   return formatSourceValue(value);
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = trimmed
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+  return cells.length >= 2 && cells.every((c) => /^:?-{1,}:?$/.test(c));
+}
+
+function getColumnAlignments(separatorLine: string): Array<'left' | 'center' | 'right' | null> {
+  return separatorLine
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => {
+      const c = cell.trim();
+      if (c.startsWith(':') && c.endsWith(':')) return 'center';
+      if (c.endsWith(':')) return 'right';
+      if (c.startsWith(':')) return 'left';
+      return null;
+    });
+}
+
+function splitTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => formatCleanAssistantText(c.trim()));
+}
+
+function isNumericCell(value: string): boolean {
+  const cleaned = value.trim();
+  if (!cleaned) return false;
+  if (/^(no change|n\/a|-|–|—)$/i.test(cleaned)) return true;
+  return /^[+\-–—]?\s*(?:₹|INR)?\s*[\d,]+(?:\.\d+)?\s*%?$/i.test(cleaned);
+}
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | {
+      type: 'table';
+      headers: string[];
+      rows: string[][];
+      alignments: Array<'left' | 'center' | 'right' | null>;
+    };
+
+function parseAssistantBlocks(rawText: string): ContentBlock[] {
+  // Unwrap fenced code blocks so tables accidentally placed inside fences still render cleanly.
+  const unwrapped = rawText.replace(/```[\w-]*\r?\n([\s\S]*?)```/g, '$1');
+  const lines = unwrapped.split(/\r?\n/);
+  const blocks: ContentBlock[] = [];
+  let textBuffer: string[] = [];
+
+  const flushText = () => {
+    const joined = formatCleanAssistantText(textBuffer.join('\n'));
+    if (joined) {
+      blocks.push({ type: 'text', text: joined });
+    }
+    textBuffer = [];
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    const nextLine = lines[i + 1] ?? '';
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparatorLine(nextLine)) {
+      flushText();
+      const headers = splitTableCells(line);
+      const alignments = getColumnAlignments(nextLine);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const candidate = (lines[i] ?? '').trim();
+        if (!candidate || !candidate.includes('|')) break;
+        if (isTableSeparatorLine(candidate)) {
+          i += 1;
+          continue;
+        }
+        const cells = splitTableCells(candidate);
+        if (cells.length >= 2 && cells.some((c) => c.length > 0)) {
+          rows.push(cells);
+        }
+        i += 1;
+      }
+      if (headers.length >= 2 && rows.length > 0) {
+        blocks.push({ type: 'table', headers, rows, alignments });
+      }
+      continue;
+    }
+    textBuffer.push(line);
+    i += 1;
+  }
+  flushText();
+  return blocks;
+}
+
+function AssistantMessageContent({ content }: { content: string }) {
+  const blocks = parseAssistantBlocks(content);
+  if (blocks.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-3 text-sm leading-relaxed text-text-primary">
+      {blocks.map((block, idx) => {
+        if (block.type === 'text') {
+          return (
+            <p key={`text-${idx}`} className="whitespace-pre-wrap break-words">
+              {block.text}
+            </p>
+          );
+        }
+        const columnAlign = block.headers.map((_, cIdx) => {
+          const explicit = block.alignments[cIdx];
+          if (explicit) return explicit;
+          const isNumeric =
+            cIdx > 0 && block.rows.some((row) => isNumericCell(row[cIdx] ?? ''));
+          return isNumeric ? 'right' : 'left';
+        });
+        return (
+          <div
+            key={`table-${idx}`}
+            className="overflow-x-auto rounded-lg border border-border bg-surface shadow-sm"
+          >
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border bg-surface-subtle">
+                  {block.headers.map((header, hIdx) => {
+                    const align = columnAlign[hIdx] ?? 'left';
+                    const alignClass =
+                      align === 'right'
+                        ? 'text-right whitespace-nowrap'
+                        : align === 'center'
+                          ? 'text-center'
+                          : 'text-left';
+                    return (
+                      <th
+                        key={`th-${hIdx}`}
+                        className={`px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary ${alignClass}`}
+                      >
+                        {header}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {block.rows.map((row, rIdx) => {
+                  const firstCell = (row[0] ?? '').trim();
+                  const isTotalRow = /^total\b/i.test(firstCell);
+                  return (
+                    <tr
+                      key={`tr-${rIdx}`}
+                      className={`transition-colors hover:bg-surface-subtle/60 ${
+                        isTotalRow
+                          ? 'bg-surface-subtle/60 font-semibold'
+                          : rIdx % 2 === 1
+                            ? 'bg-surface-subtle/25'
+                            : ''
+                      }`}
+                    >
+                      {block.headers.map((header, cIdx) => {
+                        const cell = row[cIdx] ?? '';
+                        const align = columnAlign[cIdx] ?? 'left';
+                        const alignClass =
+                          align === 'right'
+                            ? 'text-right tabular-nums whitespace-nowrap'
+                            : align === 'center'
+                              ? 'text-center'
+                              : 'text-left';
+                        const isChangeCol = /change|diff|delta|variance/i.test(header);
+                        const trimmedCell = cell.trim();
+                        let toneClass =
+                          cIdx === 0 || isTotalRow
+                            ? 'text-text-primary'
+                            : 'text-text-secondary';
+                        if (isChangeCol && cIdx > 0) {
+                          if (/^[\-–—]/.test(trimmedCell) && !/^[\-–—]$/.test(trimmedCell)) {
+                            toneClass = 'text-positive';
+                          } else if (/^\+/.test(trimmedCell)) {
+                            toneClass = 'text-negative';
+                          } else if (/^no change$/i.test(trimmedCell)) {
+                            toneClass = 'text-text-secondary/80';
+                          }
+                        }
+                        return (
+                          <td
+                            key={`td-${rIdx}-${cIdx}`}
+                            className={`px-3.5 py-2.5 ${
+                              isTotalRow ? 'font-semibold' : cIdx === 0 ? 'font-medium' : ''
+                            } ${toneClass} ${alignClass}`}
+                          >
+                            {cell}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function SourceFiguresPanel({ sources }: { sources: SourceFigureResponse[] }) {
@@ -264,9 +488,7 @@ function ChatMessageBubble({
         <Bot className="h-4 w-4" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1 rounded-lg border border-border bg-bg px-3.5 py-2.5">
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-text-primary">
-          {message.content}
-        </p>
+        <AssistantMessageContent content={message.content} />
 
         {pendingAction && (
           <ActionProposalPanel
