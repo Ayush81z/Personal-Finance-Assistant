@@ -212,6 +212,7 @@ export interface TransactionUpdateRequest {
   transaction_type?: BackendTransactionType;
   principal_amount?: string | null;
   interest_amount?: string | null;
+  verification_status?: 'needs_review' | 'verified' | 'corrected';
   notes?: string | null;
 }
 
@@ -471,6 +472,7 @@ export interface DocumentUpdateRequest {
   document_type?: string;
   period_start?: string | null;
   period_end?: string | null;
+  verification_status?: 'needs_review' | 'verified' | 'corrected';
 }
 
 export type BackendRecordLinkType =
@@ -954,6 +956,55 @@ export interface RecommendationEffectivenessResponse {
   updated_at: string | null;
 }
 
+export type ReportSectionKey =
+  | 'overview'
+  | 'cashflow'
+  | 'transactions'
+  | 'goals'
+  | 'forecasts'
+  | 'tax'
+  | 'recommendations'
+  | 'risk_and_cluster'
+  | 'action_plans';
+
+export type ReportType =
+  | 'comprehensive'
+  | 'cashflow'
+  | 'net_worth'
+  | 'goals'
+  | 'tax'
+  | 'custom';
+
+export interface GenerateReportRequest {
+  report_name?: string | null;
+  report_type: ReportType;
+  period_start: string;
+  period_end: string;
+  selected_sections: ReportSectionKey[];
+  user_instructions?: string | null;
+}
+
+export interface GeneratedReportSection {
+  key: string;
+  title: string;
+  content: string;
+  highlights?: string[];
+}
+
+export interface GeneratedReportContent {
+  executive_summary?: string;
+  sections?: GeneratedReportSection[];
+  recommended_focus?: string[];
+  source_figures?: SourceFigureResponse[];
+  tools_used?: string[];
+  ai_model?: string | null;
+  provider?: string;
+  prompt_version?: string;
+  generated_at?: string;
+  user_instructions?: string | null;
+  grounding_notice?: string;
+}
+
 export interface FinancialReportResponse {
   id: string;
   user_id: string;
@@ -963,7 +1014,7 @@ export interface FinancialReportResponse {
   period_end: string;
   selected_sections: string[];
   financial_snapshot_id: string | null;
-  generated_content: Record<string, unknown> | null;
+  generated_content: GeneratedReportContent | null;
   generation_status: string;
   created_at: string;
 }

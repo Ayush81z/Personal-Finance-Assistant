@@ -5,6 +5,8 @@ import type {
   AiConversationSummaryResponse,
   AiStatusResponse,
   ChatResponse,
+  FinancialReportResponse,
+  GenerateReportRequest,
 } from '@/api/types';
 
 export const genaiApi = {
@@ -61,5 +63,14 @@ export const genaiApi = {
         timeoutMs: 30000,
       },
     );
+  },
+
+  generateReport(payload: GenerateReportRequest, signal?: AbortSignal) {
+    return apiRequest<FinancialReportResponse>('/reports/generate', {
+      method: 'POST',
+      body: payload,
+      signal,
+      timeoutMs: 120000,
+    });
   },
 };

@@ -36,6 +36,29 @@ class TwinRepository:
             )
         )
 
+    def get_latest_asset_valuations_map(
+        self, user_id: UUID, asset_ids: list[UUID]
+    ) -> dict[UUID, AssetValuation]:
+        if not asset_ids:
+            return {}
+        rows = self._session.scalars(
+            select(AssetValuation)
+            .where(
+                AssetValuation.user_id == user_id,
+                AssetValuation.asset_id.in_(asset_ids),
+            )
+            .order_by(
+                AssetValuation.asset_id.asc(),
+                AssetValuation.valuation_date.desc(),
+                AssetValuation.created_at.desc(),
+                AssetValuation.id.desc(),
+            )
+        ).all()
+        latest: dict[UUID, AssetValuation] = {}
+        for row in rows:
+            latest.setdefault(row.asset_id, row)
+        return latest
+
     def get_latest_asset_valuation(self, user_id: UUID, asset_id: UUID) -> AssetValuation | None:
         return self._session.scalar(
             select(AssetValuation)
@@ -89,6 +112,29 @@ class TwinRepository:
                 Liability.archived_at.is_(None),
             )
         )
+
+    def get_latest_liability_balances_map(
+        self, user_id: UUID, liability_ids: list[UUID]
+    ) -> dict[UUID, LiabilityBalanceSnapshot]:
+        if not liability_ids:
+            return {}
+        rows = self._session.scalars(
+            select(LiabilityBalanceSnapshot)
+            .where(
+                LiabilityBalanceSnapshot.user_id == user_id,
+                LiabilityBalanceSnapshot.liability_id.in_(liability_ids),
+            )
+            .order_by(
+                LiabilityBalanceSnapshot.liability_id.asc(),
+                LiabilityBalanceSnapshot.balance_date.desc(),
+                LiabilityBalanceSnapshot.created_at.desc(),
+                LiabilityBalanceSnapshot.id.desc(),
+            )
+        ).all()
+        latest: dict[UUID, LiabilityBalanceSnapshot] = {}
+        for row in rows:
+            latest.setdefault(row.liability_id, row)
+        return latest
 
     def get_latest_liability_balance(
         self, user_id: UUID, liability_id: UUID
@@ -152,6 +198,24 @@ class TwinRepository:
                 FinancialGoal.archived_at.is_(None),
             )
         )
+
+    def get_goal_funded_amounts_map(
+        self, user_id: UUID, goal_ids: list[UUID]
+    ) -> dict[UUID, Decimal]:
+        if not goal_ids:
+            return {}
+        rows = self._session.execute(
+            select(
+                GoalAllocation.goal_id,
+                func.coalesce(func.sum(GoalAllocation.allocated_amount), 0),
+            )
+            .where(
+                GoalAllocation.user_id == user_id,
+                GoalAllocation.goal_id.in_(goal_ids),
+            )
+            .group_by(GoalAllocation.goal_id)
+        ).all()
+        return {gid: Decimal(val or 0) for gid, val in rows}
 
     def get_goal_funded_amount(self, user_id: UUID, goal_id: UUID) -> Decimal:
         val = self._session.scalar(

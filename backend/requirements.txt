@@ -22,3 +22,7 @@ scikit-learn==1.5.2
 pandas==2.2.3
 numpy==1.26.4
 joblib==1.4.2
+# Azure cloud architecture (optional at runtime; imported lazily where used)
+azure-storage-blob>=12.24.0,<13.0.0
+azure-monitor-opentelemetry>=1.6.0,<2.0.0
+azure-functions>=1.20.0,<2.0.0

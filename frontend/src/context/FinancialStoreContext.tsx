@@ -15,6 +15,7 @@ import { categoriesApi } from '@/api/categories.api';
 import { commitmentsApi } from '@/api/commitments.api';
 import { documentsApi } from '@/api/documents.api';
 import { formatApiErrorMessage } from '@/api/errors';
+import { genaiApi } from '@/api/genai.api';
 import { goalsApi } from '@/api/goals.api';
 import { incomeApi } from '@/api/income.api';
 import { intelligenceApi } from '@/api/intelligence.api';
@@ -52,6 +53,7 @@ import type {
   FinancialTwinStateResponse,
   ForecastRunResponse,
   GeneratedContentResponse,
+  GenerateReportRequest,
   ImportRecordResponse,
   NetWorthSnapshotItem,
   OverviewSummaryResponse,
@@ -244,6 +246,7 @@ export interface FinancialStoreContextValue {
   loadSourcesData: () => Promise<void>;
   loadImportRecords: (importId: string) => Promise<PaginatedResponse<ImportRecordResponse>>;
   loadIntelligenceData: () => Promise<void>;
+  generateReport: (payload: GenerateReportRequest) => Promise<FinancialReportResponse>;
 
   // Mutations
   updateUser: (patch: Partial<Omit<User, 'id'>>) => Promise<void>;
@@ -322,7 +325,11 @@ export interface FinancialStoreContextValue {
 
   updateDocument: (
     id: string,
-    patch: { originalFilename?: string; documentType?: DocumentCategory },
+    patch: {
+      originalFilename?: string;
+      documentType?: DocumentCategory;
+      verificationStatus?: ReviewStatus;
+    },
   ) => Promise<void>;
   archiveDocument: (id: string) => Promise<void>;
   createDocumentLink: (
@@ -767,6 +774,12 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
     }
   }, [authStatus]);
 
+  const generateReport = useCallback(async (payload: GenerateReportRequest) => {
+    const report = await genaiApi.generateReport(payload);
+    setPersistedReports((prev) => [report, ...prev.filter((item) => item.id !== report.id)]);
+    return report;
+  }, []);
+
   const invalidateAfterTransactionMutation = useCallback(async () => {
     void loadTransactionsData(lastTxnParamsRef.current);
     void loadTwinData();
@@ -953,19 +966,47 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
           : patch.category
             ? categories.find((c) => c.name.toLowerCase() === patch.category?.toLowerCase())?.id
             : undefined;
-      await transactionsApi.update(id, {
-        category_id: matchedCat,
-        transaction_date: patch.date,
-        description: patch.description,
-        amount:
-          patch.amountMinor !== undefined
-            ? minorToDecimalString(Math.abs(patch.amountMinor))
-            : undefined,
-        notes: patch.notes,
-      });
-      await invalidateAfterTransactionMutation();
+      const prevTransactions = transactions;
+      if (patch.category || patch.reviewStatus || patch.description !== undefined || patch.date !== undefined || patch.amountMinor !== undefined || patch.notes !== undefined) {
+        setTransactions((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  ...(patch.category !== undefined ? { category: patch.category } : {}),
+                  ...(patch.reviewStatus !== undefined ? { reviewStatus: patch.reviewStatus } : {}),
+                  ...(patch.description !== undefined ? { description: patch.description } : {}),
+                  ...(patch.date !== undefined ? { date: patch.date } : {}),
+                  ...(patch.amountMinor !== undefined ? { amountMinor: patch.amountMinor } : {}),
+                  ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+                }
+              : t,
+          ),
+        );
+      }
+      try {
+        await transactionsApi.update(id, {
+          category_id: matchedCat,
+          transaction_date: patch.date,
+          description: patch.description,
+          amount:
+            patch.amountMinor !== undefined
+              ? minorToDecimalString(Math.abs(patch.amountMinor))
+              : undefined,
+          verification_status: patch.reviewStatus,
+          notes: patch.notes,
+        });
+      } catch (err) {
+        setTransactions(prevTransactions);
+        throw err;
+      }
+      // Refresh derived summaries in the background without blocking the UI.
+      void loadTwinData();
+      if (overviewSummary) {
+        void loadOverviewData(lastOverviewPeriodRef.current);
+      }
     },
-    [categories, invalidateAfterTransactionMutation],
+    [categories, loadOverviewData, loadTwinData, overviewSummary, transactions],
   );
 
   const archiveTransaction = useCallback(
@@ -977,8 +1018,15 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const bulkUpdateTransactions = useCallback(
-    async (ids: string[], categoryId: string) => {
-      await Promise.all(ids.map((id) => transactionsApi.update(id, { category_id: categoryId })));
+    async (ids: string[], categoryId: string, reviewStatus?: ReviewStatus) => {
+      await Promise.all(
+        ids.map((id) =>
+          transactionsApi.update(id, {
+            category_id: categoryId,
+            ...(reviewStatus ? { verification_status: reviewStatus } : {}),
+          }),
+        ),
+      );
       await invalidateAfterTransactionMutation();
     },
     [invalidateAfterTransactionMutation],
@@ -1307,14 +1355,39 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateDocument = useCallback(
-    async (id: string, patch: { originalFilename?: string; documentType?: DocumentCategory }) => {
-      await documentsApi.update(id, {
-        original_filename: patch.originalFilename,
-        document_type: patch.documentType,
-      });
-      await loadDocumentsData();
+    async (
+      id: string,
+      patch: {
+        originalFilename?: string;
+        documentType?: DocumentCategory;
+        verificationStatus?: ReviewStatus;
+      },
+    ) => {
+      const prevDocuments = documents;
+      setDocuments((prev) =>
+        prev.map((d) =>
+          d.id === id
+            ? {
+                ...d,
+                ...(patch.originalFilename !== undefined ? { title: patch.originalFilename } : {}),
+                ...(patch.documentType !== undefined ? { category: patch.documentType } : {}),
+                ...(patch.verificationStatus !== undefined ? { status: patch.verificationStatus } : {}),
+              }
+            : d,
+        ),
+      );
+      try {
+        await documentsApi.update(id, {
+          original_filename: patch.originalFilename,
+          document_type: patch.documentType,
+          verification_status: patch.verificationStatus,
+        });
+      } catch (err) {
+        setDocuments(prevDocuments);
+        throw err;
+      }
     },
-    [loadDocumentsData],
+    [documents],
   );
 
   const archiveDocument = useCallback(
@@ -1469,6 +1542,7 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       loadSourcesData,
       loadImportRecords,
       loadIntelligenceData,
+      generateReport,
       updateUser,
       updatePreferences,
       addTransaction,
@@ -1561,6 +1635,7 @@ export function FinancialStoreProvider({ children }: { children: ReactNode }) {
       loadSourcesData,
       loadImportRecords,
       loadIntelligenceData,
+      generateReport,
       updateUser,
       updatePreferences,
       addTransaction,

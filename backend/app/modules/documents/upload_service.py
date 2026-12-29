@@ -9,7 +9,9 @@ from app.core.config import Settings
 from app.core.exceptions import InvalidRequestError, ResourceNotFoundError
 from app.core.logging import get_logger
 from app.infrastructure.storage import (
+    AzureBlobStorageProvider,
     LocalStorageProvider,
+    StorageError,
     StorageNotFoundError,
     StorageProvider,
 )
@@ -36,8 +38,19 @@ STREAM_CHUNK_SIZE = 64 * 1024  # 64 KB
 def get_storage_provider(settings: Settings) -> StorageProvider:
     if settings.storage_provider == "local":
         return LocalStorageProvider(settings.local_storage_root)
+    if settings.storage_provider == "azure_blob":
+        try:
+            return AzureBlobStorageProvider(
+                settings.azure_storage_container,
+                connection_string=settings.azure_storage_connection_string,
+                account_url=settings.azure_storage_account_url,
+                account_key=settings.azure_storage_account_key,
+                prefix=settings.azure_storage_prefix,
+            )
+        except StorageError as exc:
+            raise InvalidRequestError(str(exc)) from exc
     raise InvalidRequestError(
-        f"Storage provider '{settings.storage_provider}' is not enabled in this checkpoint."
+        f"Storage provider '{settings.storage_provider}' is not supported."
     )
 
 

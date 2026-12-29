@@ -215,7 +215,7 @@ export interface FinancialDocument {
   category: DocumentCategory;
   financialPeriod?: string;
   uploadedAt: string;
-  status: 'verified' | 'needs_review' | 'missing';
+  status: 'verified' | 'needs_review' | 'corrected' | 'missing';
   fileSizeLabel: string;
   mimeType?: string;
   sourceName: string;

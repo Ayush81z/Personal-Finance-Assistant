@@ -2,9 +2,12 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
+from app.core.config import Settings, get_settings
 from app.core.pagination import PaginatedResponse, PaginationParams
 from app.db.session import get_db
 from app.modules.auth.dependencies import get_current_user
+from app.modules.genai.schemas import ReportGenerateRequest
+from app.modules.genai.service import GenAiService
 from app.modules.intelligence.schemas import (
     ActionPlanResponse,
     CashflowSummaryResponse,
@@ -20,7 +23,7 @@ from app.modules.intelligence.schemas import (
 )
 from app.modules.intelligence.service import IntelligenceService
 from app.modules.users.models import User
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["summaries-and-intelligence"])
@@ -28,6 +31,13 @@ router = APIRouter(tags=["summaries-and-intelligence"])
 
 def _get_service(db: Annotated[Session, Depends(get_db)]) -> IntelligenceService:
     return IntelligenceService(db)
+
+
+def _get_genai_service(
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GenAiService:
+    return GenAiService(db, settings)
 
 
 # --- Financial Summaries ---
@@ -149,6 +159,20 @@ def list_reports(
     params: Annotated[PaginationParams, Depends()],
 ) -> PaginatedResponse[FinancialReportResponse]:
     return service.list_reports(current_user.id, params)
+
+
+@router.post(
+    "/reports/generate",
+    response_model=FinancialReportResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate and persist a grounded AI financial report for the authenticated user",
+)
+def generate_report(
+    body: ReportGenerateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[GenAiService, Depends(_get_genai_service)],
+) -> FinancialReportResponse:
+    return service.generate_report(current_user.id, body)
 
 
 @router.get("/content", response_model=PaginatedResponse[GeneratedContentResponse])

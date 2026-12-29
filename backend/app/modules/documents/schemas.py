@@ -22,6 +22,7 @@ class DocumentUpdate(BaseModel):
     document_type: str | None = Field(default=None, min_length=1, max_length=48)
     period_start: date | None = None
     period_end: date | None = None
+    verification_status: Literal["needs_review", "verified", "corrected"] | None = None
 
 
 class DocumentResponse(BaseModel):

@@ -185,6 +185,7 @@ def train_clustering_model(models_dir: Path | None = None) -> tuple[Any, Any, fl
     joblib.dump(km, mdir / "cluster_kmeans.joblib")
     joblib.dump(scaler, mdir / "cluster_scaler.joblib")
     joblib.dump(mapping, mdir / "cluster_mapping.joblib")
+    joblib.dump({"silhouette_score": round(sil, 4)}, mdir / "cluster_meta.joblib")
     logger.info("Clustering model saved → %s", mdir)
     return km, scaler, sil
 
@@ -196,25 +197,31 @@ def train_clustering_model(models_dir: Path | None = None) -> tuple[Any, Any, fl
 _km_model = None
 _km_scaler = None
 _km_mapping: dict[int, int] | None = None
+_km_silhouette: float | None = None
 
 
 def _get_cluster_model(models_dir: Path | None = None):
-    global _km_model, _km_scaler, _km_mapping  # noqa: PLW0603
+    global _km_model, _km_scaler, _km_mapping, _km_silhouette  # noqa: PLW0603
     mdir = models_dir or _MODELS_DIR
     if _km_model is None:
         p_model = mdir / "cluster_kmeans.joblib"
         p_scaler = mdir / "cluster_scaler.joblib"
         p_map = mdir / "cluster_mapping.joblib"
+        p_meta = mdir / "cluster_meta.joblib"
         if p_model.exists() and p_scaler.exists() and p_map.exists():
             _km_model = joblib.load(p_model)
             _km_scaler = joblib.load(p_scaler)
             _km_mapping = joblib.load(p_map)
+            if p_meta.exists():
+                _km_silhouette = joblib.load(p_meta).get("silhouette_score")
+            else:
+                _km_silhouette = None
             logger.info("Clustering model loaded from %s", mdir)
         else:
-            _km_model, _km_scaler, _ = train_clustering_model(mdir)
-            p_map = mdir / "cluster_mapping.joblib"
+            _km_model, _km_scaler, sil = train_clustering_model(mdir)
+            _km_silhouette = round(sil, 4) if sil is not None else None
             _km_mapping = joblib.load(p_map)
-    return _km_model, _km_scaler, _km_mapping
+    return _km_model, _km_scaler, _km_mapping, _km_silhouette
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +250,7 @@ def predict_cluster(
     num_active_liabilities: int,
     models_dir: Path | None = None,
 ) -> ClusteringPrediction:
-    km, scaler, mapping = _get_cluster_model(models_dir)
+    km, scaler, mapping, cached_sil = _get_cluster_model(models_dir)
 
     x = np.array([[
         savings_rate_pct,
@@ -257,19 +264,9 @@ def predict_cluster(
     raw_cluster_id = int(km.predict(x_scaled)[0])
     named_cluster_id = mapping.get(raw_cluster_id, raw_cluster_id)
 
-    # Silhouette of this single point vs training distribution
-    sil_score = None
-    try:
-        from sklearn.metrics import silhouette_samples
-        X_train, _ = _build_cluster_training_data()
-        X_train_scaled = scaler.transform(X_train)
-        X_all = np.vstack([X_train_scaled, x_scaled])
-        labels_all = np.append(km.predict(X_train_scaled), raw_cluster_id)
-        if len(np.unique(labels_all)) >= 2:
-            sil_vals = silhouette_samples(X_all, labels_all)
-            sil_score = round(float(sil_vals[-1]), 4)
-    except Exception:
-        pass
+    # Reuse the cached training silhouette score to avoid an O(n^2) distance
+    # matrix calculation on every API request.
+    sil_score = cached_sil
 
     profile = CLUSTER_PROFILES[named_cluster_id]
 

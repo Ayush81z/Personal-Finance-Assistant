@@ -18,7 +18,7 @@ import {
   FinancialDocumentUploadDrawer,
 } from '@/features/data-collection/FinancialDocumentUploadDrawer';
 import { formatShortDate } from '@/lib/currency';
-import type { DocumentCategory, FinancialDocument } from '@/types/financial';
+import type { DocumentCategory, FinancialDocument, ReviewStatus } from '@/types/financial';
 
 export function DocumentsPage() {
   const {
@@ -45,6 +45,7 @@ export function DocumentsPage() {
   const [selectedDoc, setSelectedDoc] = useState<FinancialDocument | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState<DocumentCategory>('other');
+  const [editStatus, setEditStatus] = useState<ReviewStatus>('needs_review');
   const [links, setLinks] = useState<DocumentLinkResponse[]>([]);
   const [linksLoading, setLinksLoading] = useState(false);
   const [linkType, setLinkType] = useState<BackendRecordLinkType>('transaction');
@@ -66,6 +67,7 @@ export function DocumentsPage() {
     setSelectedDoc(doc);
     setEditTitle(doc.title);
     setEditCategory(doc.category);
+    setEditStatus(doc.status === 'missing' ? 'needs_review' : doc.status);
     setLinks([]);
     setLinksLoading(true);
     try {
@@ -104,14 +106,17 @@ export function DocumentsPage() {
       await updateDocument(selectedDoc.id, {
         originalFilename: editTitle.trim(),
         documentType: editCategory,
+        verificationStatus: editStatus,
       });
       pushToast({
-        title: 'Document metadata updated',
-        description: `${editTitle.trim()} saved to PostgreSQL.`,
+        title: 'Document updated',
+        description: `${editTitle.trim()} saved as ${editStatus.replace('_', ' ')}.`,
         tone: 'positive',
       });
       setSelectedDoc((prev) =>
-        prev ? { ...prev, title: editTitle.trim(), category: editCategory } : null,
+        prev
+          ? { ...prev, title: editTitle.trim(), category: editCategory, status: editStatus }
+          : null,
       );
     } catch (err) {
       pushToast({
@@ -183,8 +188,20 @@ export function DocumentsPage() {
       header: 'Status',
       render: (row) => (
         <FinancialStatusIndicator
-          label={row.status === 'verified' ? 'Verified' : 'Needs review'}
-          tone={row.status === 'verified' ? 'positive' : 'warning'}
+          label={
+            row.status === 'verified'
+              ? 'Verified'
+              : row.status === 'corrected'
+                ? 'Corrected'
+                : 'Needs review'
+          }
+          tone={
+            row.status === 'verified'
+              ? 'positive'
+              : row.status === 'corrected'
+                ? 'accent'
+                : 'warning'
+          }
         />
       ),
     },
@@ -332,6 +349,21 @@ export function DocumentsPage() {
                       {o.label}
                     </option>
                   ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="doc-edit-status" className="block text-xs font-medium text-text-primary">
+                  Verification status
+                </label>
+                <select
+                  id="doc-edit-status"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as ReviewStatus)}
+                  className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm"
+                >
+                  <option value="needs_review">Needs review</option>
+                  <option value="verified">Verified</option>
+                  <option value="corrected">Corrected</option>
                 </select>
               </div>
               <div className="flex flex-wrap items-center gap-2">

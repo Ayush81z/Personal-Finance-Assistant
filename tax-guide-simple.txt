@@ -1,0 +1,95 @@
+FISCALLY - SIMPLE INDIAN INCOME TAX GUIDE (FY 2025-26 & FY 2026-27)
+====================================================================
+
+1. WHY LOWER INCOME SHOWS ₹0 TAX, BUT HIGHER INCOME SHOWS TAX
+------------------------------------------------------------
+In the New Tax Regime:
+  - Salaried people get a flat ₹75,000 Standard Deduction first.
+  - After that, if your Taxable Income is ₹7,00,000 or less,
+    Section 87A gives a full tax rebate (up to ₹25,000).
+  - Result: Any gross salary up to ₹7,75,000 pays ₹0 tax!
+    Example: ₹7,75,000 - ₹75,000 = ₹7,00,000 -> Tax becomes ₹0.
+
+Once your income goes ABOVE ₹7,75,000:
+  - You no longer get the Section 87A rebate.
+  - Tax is charged step-by-step on each income slab.
+  - Example: ₹8,00,000 gross salary -> ₹23,400 tax.
+  - Example: ₹15,00,000 gross salary -> ₹1,30,000 tax.
+
+
+2. HOW TAX IS CALCULATED (STEP BY STEP)
+---------------------------------------
+  Step 1: Gross Income     = Salary + Other Income (interest, rent, freelance)
+  Step 2: Deductions       = Standard Deduction + (Old Regime sections, if chosen)
+  Step 3: Taxable Income   = Gross Income - Deductions
+  Step 4: Apply Slabs      = Tax calculated on each slab range (0%, 5%, 10%...)
+  Step 5: Rebate u/s 87A   = Subtract rebate if taxable income is under limit
+  Step 6: Surcharge        = Extra % only for very high income (above ₹50 Lakh)
+  Step 7: Cess (4%)        = 4% Health & Education Cess added on final tax
+  Step 8: Net Payable      = Total Tax - TDS Already Deducted - Advance Tax Paid
+
+
+3. OLD REGIME VS NEW REGIME
+---------------------------
+  NEW REGIME (Default, simpler):
+    - Lower tax slab rates (0%, 5%, 10%, 15%, 20%, 30%).
+    - Standard deduction: ₹75,000.
+    - No Section 80C / 80D / HRA deductions allowed.
+    - Best for people who don't claim large deductions.
+
+  OLD REGIME (Optional, deduction-heavy):
+    - Higher tax slab rates (0%, 5%, 20%, 30%).
+    - Standard deduction: ₹50,000.
+    - Allows tax-saving deductions (80C, 80D, NPS, HRA, etc.).
+    - Best only if your total deductions are quite high (usually ₹3.5L–₹4L+).
+
+
+4. WHERE THE TAX LAWS COME FROM
+-------------------------------
+The app uses deterministic Python rules (NO AI guessing) based on:
+  - Income Tax Act, 1961
+  - Finance Act 2024 / 2025 (official Indian Budget announcements)
+  - Income Tax Department rules (https://incometaxindia.gov.in)
+Rules are versioned per Financial Year in: backend/app/modules/tax/rules.py
+
+
+5. SIMPLE MEANING OF COMMON TERMS & SECTIONS
+--------------------------------------------
+  - TDS (Tax Deducted at Source):
+      Tax your employer or bank already cuts and pays to the government for you.
+      It is subtracted from your final tax bill so you don't pay twice.
+
+  - Advance Tax:
+      Extra tax you pay directly to the government during the year
+      (common for freelancers or business owners).
+
+  - Standard Deduction:
+      Automatic flat discount on salary income with no proof needed
+      (₹75,000 in New Regime, ₹50,000 in Old Regime).
+
+  - Section 87A Rebate:
+      Tax discount that wipes out tax completely for lower-middle incomes
+      (up to ₹7L taxable in New Regime; up to ₹5L taxable in Old Regime).
+
+  - Section 80C (Old Regime, max ₹1,50,000):
+      Investments/payments like PPF, ELSS mutual funds, EPF, LIC,
+      children's tuition fees, and home loan principal.
+
+  - Section 80D (Old Regime, max ₹25,000 self):
+      Health insurance premiums paid for yourself and family.
+
+  - Section 80CCD(1B) (Old Regime, max ₹50,000):
+      Extra contribution to NPS (National Pension System) above 80C.
+
+  - Section 80TTA (Old Regime, max ₹10,000):
+      Deduction on savings bank account interest.
+
+  - HRA (House Rent Allowance, Old Regime):
+      Exemption on the rent you pay if your salary includes HRA.
+
+  - Health & Education Cess (4%):
+      A mandatory 4% extra charge on top of your income tax.
+
+
+NOTE: All results in Fiscally are estimates for planning only.
+Consult a qualified Chartered Accountant (CA) before filing official returns.

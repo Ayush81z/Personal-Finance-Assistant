@@ -100,7 +100,7 @@ class IntelligenceService:
                 )
             )
         )
-        account_responses = [self._finance_svc._to_account_response(user_id, a) for a in accounts]
+        account_responses = self._finance_svc._to_account_responses_batch(user_id, accounts)
 
         total_assets = Decimal("0.00")
         total_liabilities = Decimal("0.00")
@@ -146,7 +146,7 @@ class IntelligenceService:
 
         # Non-account assets & liabilities (prevents double counting account-backed items)
         assets_rows, _ = self._twin_repo.list_assets(user_id, offset=0, limit=500)
-        asset_responses = [self._twin_svc._to_asset_response(user_id, a) for a in assets_rows]
+        asset_responses = self._twin_svc._to_asset_responses_batch(user_id, assets_rows)
         for ast in asset_responses:
             if ast.linked_account_id is not None:
                 continue
@@ -164,9 +164,7 @@ class IntelligenceService:
             _add_bucket(ast.asset_type, liquidity, val)
 
         liab_rows, _ = self._twin_repo.list_liabilities(user_id, offset=0, limit=500)
-        liab_responses = [
-            self._twin_svc._to_liability_response(user_id, l_row) for l_row in liab_rows
-        ]
+        liab_responses = self._twin_svc._to_liability_responses_batch(user_id, liab_rows)
         for liab in liab_responses:
             if liab.linked_account_id is not None:
                 continue
@@ -364,7 +362,7 @@ class IntelligenceService:
         upcoming_total = round_money(sum((c.amount for c in upcoming_rows), Decimal("0.00")))
 
         goal_rows, _ = self._twin_repo.list_goals(user_id, offset=0, limit=100)
-        goal_resps = [self._twin_svc._to_goal_response(user_id, g) for g in goal_rows]
+        goal_resps = self._twin_svc._to_goal_responses_batch(user_id, goal_rows)
         avg_pct = (
             round_money(
                 sum((g.completion_percentage for g in goal_resps), Decimal("0.00"))
@@ -808,7 +806,7 @@ class IntelligenceService:
             )
         )
         goal_rows, _ = self._twin_repo.list_goals(user_id, offset=0, limit=100)
-        goal_resps = [self._twin_svc._to_goal_response(user_id, g) for g in goal_rows]
+        goal_resps = self._twin_svc._to_goal_responses_batch(user_id, goal_rows)
 
         monthly_cashflow = self._compute_monthly_cashflow(
             user_id, inc_rows, com_rows, pos["liab_responses"]

@@ -30,6 +30,8 @@ TransactionTypeLiteral = Literal[
     "refund",
 ]
 
+VerificationStatusLiteral = Literal["needs_review", "verified", "corrected"]
+
 
 # --- Accounts ---
 
@@ -152,6 +154,7 @@ class TransactionUpdate(BaseModel):
     transaction_type: TransactionTypeLiteral | None = None
     principal_amount: Decimal | None = Field(default=None, ge=0)
     interest_amount: Decimal | None = Field(default=None, ge=0)
+    verification_status: VerificationStatusLiteral | None = None
     notes: str | None = None
 
 

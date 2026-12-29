@@ -33,7 +33,7 @@ FORECAST_TARGETS = Literal[
     "expenses", "income", "savings", "cash_flow", "net_worth"
 ]
 
-MIN_HISTORY_MONTHS = 3
+MIN_HISTORY_MONTHS = 4
 
 
 # ---------------------------------------------------------------------------

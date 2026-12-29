@@ -1,0 +1,35 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: fiscally-backend:local
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:-}
+      AZURE_DATABASE_URL: ${AZURE_DATABASE_URL:-}
+      SUPABASE_DATABASE_URL: ${SUPABASE_DATABASE_URL:-}
+      DB_SSL_MODE: ${DB_SSL_MODE:-require}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173"]}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL_PREFERENCES: ${GROQ_MODEL_PREFERENCES:-["qwen/qwen3.8-27b","openai/gpt-oss-20b","openai/gpt-oss-120b"]}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      LOCAL_STORAGE_ROOT: /app/storage
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
+      AZURE_STORAGE_ACCOUNT_KEY: ${AZURE_STORAGE_ACCOUNT_KEY:-}
+      AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-fiscally-documents}
+      AZURE_STORAGE_PREFIX: ${AZURE_STORAGE_PREFIX:-}
+      AZURE_KEY_VAULT_NAME: ${AZURE_KEY_VAULT_NAME:-}
+      APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+    volumes:
+      - fiscally_storage:/app/storage
+
+volumes:
+  fiscally_storage:

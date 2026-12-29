@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     api_prefix: str = Field(default="/api/v1", alias="API_PREFIX")
 
     database_url: str | None = Field(default=None, alias="DATABASE_URL")
+    azure_database_url: str | None = Field(default=None, alias="AZURE_DATABASE_URL")
+    supabase_database_url: str | None = Field(default=None, alias="SUPABASE_DATABASE_URL")
     db_pool_size: int = Field(default=5, ge=1, le=50, alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=5, ge=0, le=50, alias="DB_MAX_OVERFLOW")
     db_connect_timeout_seconds: int = Field(
@@ -31,6 +33,12 @@ class Settings(BaseSettings):
         ge=1,
         le=60,
         alias="DB_CONNECT_TIMEOUT_SECONDS",
+    )
+    db_primary_failure_cooldown_seconds: int = Field(
+        default=30,
+        ge=0,
+        le=3600,
+        alias="DB_PRIMARY_FAILURE_COOLDOWN_SECONDS",
     )
     db_ssl_mode: str = Field(default="require", alias="DB_SSL_MODE")
 
@@ -42,6 +50,9 @@ class Settings(BaseSettings):
         default="INFO",
         alias="LOG_LEVEL",
     )
+    applicationinsights_connection_string: str | None = Field(
+        default=None, alias="APPLICATIONINSIGHTS_CONNECTION_STRING"
+    )
 
     # Authentication & JWT Settings
     jwt_secret_key: str | None = Field(default=None, alias="JWT_SECRET_KEY")
@@ -49,10 +60,10 @@ class Settings(BaseSettings):
     jwt_issuer: str = Field(default="fiscally-api", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="fiscally-client", alias="JWT_AUDIENCE")
     access_token_expire_minutes: int = Field(
-        default=15, ge=1, le=120, alias="ACCESS_TOKEN_EXPIRE_MINUTES"
+        default=60, ge=1, le=1440, alias="ACCESS_TOKEN_EXPIRE_MINUTES"
     )
     refresh_token_expire_days: int = Field(
-        default=7, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS"
+        default=30, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS"
     )
     auth_cookie_secure: bool = Field(default=False, alias="AUTH_COOKIE_SECURE")
 
@@ -61,6 +72,19 @@ class Settings(BaseSettings):
         default="local", alias="STORAGE_PROVIDER"
     )
     local_storage_root: str = Field(default="./storage", alias="LOCAL_STORAGE_ROOT")
+    azure_storage_connection_string: str | None = Field(
+        default=None, alias="AZURE_STORAGE_CONNECTION_STRING"
+    )
+    azure_storage_account_url: str | None = Field(
+        default=None, alias="AZURE_STORAGE_ACCOUNT_URL"
+    )
+    azure_storage_account_key: str | None = Field(
+        default=None, alias="AZURE_STORAGE_ACCOUNT_KEY"
+    )
+    azure_storage_container: str = Field(
+        default="fiscally-documents", alias="AZURE_STORAGE_CONTAINER"
+    )
+    azure_storage_prefix: str = Field(default="", alias="AZURE_STORAGE_PREFIX")
     max_upload_size_mb: int = Field(default=20, ge=1, le=100, alias="MAX_UPLOAD_SIZE_MB")
     max_files_per_upload: int = Field(default=5, ge=1, le=20, alias="MAX_FILES_PER_UPLOAD")
     allowed_upload_extensions: list[str] = Field(
@@ -95,9 +119,9 @@ class Settings(BaseSettings):
     )
     groq_model_preferences: list[str] = Field(
         default_factory=lambda: [
-            "openai/gpt-oss-120b",
-            "openai/gpt-oss-20b",
             "qwen/qwen3.8-27b",
+            "openai/gpt-oss-20b",
+            "openai/gpt-oss-120b",
             "llama-3.3-70b-versatile",
             "llama-3.1-8b-instant",
         ],
@@ -119,7 +143,12 @@ class Settings(BaseSettings):
         default=False, alias="GROQ_ALLOW_PREVIEW_MODELS"
     )
 
-    @field_validator("database_url", mode="before")
+    @field_validator(
+        "database_url",
+        "azure_database_url",
+        "supabase_database_url",
+        mode="before",
+    )
     @classmethod
     def _normalise_database_url(cls, value: str | None) -> str | None:
         if isinstance(value, str):
@@ -132,6 +161,32 @@ class Settings(BaseSettings):
                 return f"postgresql+psycopg://{stripped[len('postgresql://') :]}"
             return stripped
         return value
+
+    @field_validator(
+        "azure_storage_connection_string",
+        "azure_storage_account_url",
+        "azure_storage_account_key",
+        "applicationinsights_connection_string",
+        mode="before",
+    )
+    @classmethod
+    def _empty_optional_secret_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("azure_storage_prefix", "azure_storage_container")
+    @classmethod
+    def _strip_azure_storage_value(cls, value: str) -> str:
+        return value.strip().strip("/")
+
+    @field_validator("azure_storage_container")
+    @classmethod
+    def _validate_azure_storage_container(cls, value: str) -> str:
+        if not value:
+            raise ValueError("AZURE_STORAGE_CONTAINER must not be empty.")
+        return value.lower()
 
     @field_validator("jwt_secret_key", mode="before")
     @classmethod
@@ -195,6 +250,34 @@ class Settings(BaseSettings):
     @property
     def max_upload_size_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def primary_database_url(self) -> str | None:
+        """Azure PostgreSQL is primary when configured, else legacy DATABASE_URL."""
+        return self.azure_database_url or self.database_url
+
+    @property
+    def fallback_database_url(self) -> str | None:
+        """Supabase PostgreSQL fallback for dual-database mode."""
+        if not self.azure_database_url:
+            return None
+        if self.supabase_database_url and self.supabase_database_url != self.azure_database_url:
+            return self.supabase_database_url
+        if (
+            self.database_url
+            and self.database_url != self.azure_database_url
+            and not self.supabase_database_url
+        ):
+            return self.database_url
+        return None
+
+    @property
+    def migration_database_urls(self) -> list[str]:
+        urls: list[str] = []
+        for url in (self.primary_database_url, self.fallback_database_url):
+            if url and url not in urls:
+                urls.append(url)
+        return urls
 
     @model_validator(mode="after")
     def _validate_production_security(self) -> "Settings":

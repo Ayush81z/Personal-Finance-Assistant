@@ -46,6 +46,44 @@ class TwinService:
         self._repo = repo
         self._finance_repo = finance_repo
 
+    def _to_asset_responses_batch(
+        self, user_id: UUID, assets: list[Asset]
+    ) -> list[AssetResponse]:
+        if not assets:
+            return []
+        latest_map = self._repo.get_latest_asset_valuations_map(user_id, [a.id for a in assets])
+        results: list[AssetResponse] = []
+        for asset in assets:
+            latest = latest_map.get(asset.id)
+            gross = latest.estimated_value if latest else None
+            effective = (
+                round_money(gross * (asset.ownership_percentage / Decimal("100")))
+                if gross is not None
+                else None
+            )
+            results.append(
+                AssetResponse(
+                    id=asset.id,
+                    user_id=asset.user_id,
+                    linked_account_id=asset.linked_account_id,
+                    asset_name=asset.asset_name,
+                    asset_type=asset.asset_type,
+                    acquisition_value=asset.acquisition_value,
+                    acquisition_date=asset.acquisition_date,
+                    ownership_percentage=asset.ownership_percentage,
+                    valuation_method=asset.valuation_method,
+                    status=asset.status,
+                    current_gross_valuation=gross,
+                    current_effective_value=effective,
+                    latest_valuation_date=latest.valuation_date if latest else None,
+                    latest_valuation_provenance=latest.provenance if latest else None,
+                    archived_at=asset.archived_at,
+                    created_at=asset.created_at,
+                    updated_at=asset.updated_at,
+                )
+            )
+        return results
+
     def _to_asset_response(self, user_id: UUID, asset: Asset) -> AssetResponse:
         latest = self._repo.get_latest_asset_valuation(user_id, asset.id)
         gross = latest.estimated_value if latest else None
@@ -74,6 +112,42 @@ class TwinService:
             updated_at=asset.updated_at,
         )
 
+    def _to_liability_responses_batch(
+        self, user_id: UUID, liabs: list[Liability]
+    ) -> list[LiabilityResponse]:
+        if not liabs:
+            return []
+        latest_map = self._repo.get_latest_liability_balances_map(
+            user_id, [liab.id for liab in liabs]
+        )
+        results: list[LiabilityResponse] = []
+        for liab in liabs:
+            latest = latest_map.get(liab.id)
+            results.append(
+                LiabilityResponse(
+                    id=liab.id,
+                    user_id=liab.user_id,
+                    linked_account_id=liab.linked_account_id,
+                    liability_name=liab.liability_name,
+                    liability_type=liab.liability_type,
+                    lender=liab.lender,
+                    original_principal=liab.original_principal,
+                    interest_rate=liab.interest_rate,
+                    emi_amount=liab.emi_amount,
+                    start_date=liab.start_date,
+                    maturity_date=liab.maturity_date,
+                    next_payment_date=liab.next_payment_date,
+                    status=liab.status,
+                    current_outstanding_principal=latest.outstanding_principal if latest else None,
+                    latest_balance_date=latest.balance_date if latest else None,
+                    latest_balance_provenance=latest.provenance if latest else None,
+                    archived_at=liab.archived_at,
+                    created_at=liab.created_at,
+                    updated_at=liab.updated_at,
+                )
+            )
+        return results
+
     def _to_liability_response(self, user_id: UUID, liab: Liability) -> LiabilityResponse:
         latest = self._repo.get_latest_liability_balance(user_id, liab.id)
         return LiabilityResponse(
@@ -97,6 +171,36 @@ class TwinService:
             created_at=liab.created_at,
             updated_at=liab.updated_at,
         )
+
+    def _to_goal_responses_batch(
+        self, user_id: UUID, goals: list[FinancialGoal]
+    ) -> list[GoalResponse]:
+        if not goals:
+            return []
+        funded_map = self._repo.get_goal_funded_amounts_map(user_id, [g.id for g in goals])
+        results: list[GoalResponse] = []
+        for goal in goals:
+            funded = round_money(funded_map.get(goal.id, Decimal("0.00")))
+            remaining = round_money(max(Decimal("0.00"), goal.target_amount - funded))
+            pct = round_money(min(Decimal("100.00"), (funded / goal.target_amount) * Decimal("100")))
+            results.append(
+                GoalResponse(
+                    id=goal.id,
+                    user_id=goal.user_id,
+                    goal_name=goal.goal_name,
+                    target_amount=goal.target_amount,
+                    target_date=goal.target_date,
+                    priority=goal.priority,
+                    status=goal.status,
+                    funded_amount=funded,
+                    remaining_amount=remaining,
+                    completion_percentage=pct,
+                    archived_at=goal.archived_at,
+                    created_at=goal.created_at,
+                    updated_at=goal.updated_at,
+                )
+            )
+        return results
 
     def _to_goal_response(self, user_id: UUID, goal: FinancialGoal) -> GoalResponse:
         funded = round_money(self._repo.get_goal_funded_amount(user_id, goal.id))
