@@ -7,15 +7,25 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from app.core.pagination import round_money
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.modules.etl.models import MonthlyAnalytics
 from app.modules.finance.models import Transaction
 from app.modules.finance.service import CONSUMPTION_TYPES
 from app.modules.intelligence.service import IntelligenceService
 from app.modules.ml import classifier as clf_module
+from app.modules.ml import clustering as cl_module
+from app.modules.ml import forecaster as fc_module
+from app.modules.ml.forecaster import MonthlyRecord
 from app.modules.ml.models import MlPredictionLog
 from app.modules.ml.schemas import (
-    BatchTransactionCategoryResponse,
+    ClusteringResultResponse,
+    ClusterProfileSchema,
     FinancialProfileFeaturesResponse,
+    ForecastPointSchema,
+    ForecastResultSchema,
+    FullForecastResponse,
     FullMlInsightsResponse,
     ModelMetricsResponse,
     RetrainResponse,
@@ -23,8 +33,6 @@ from app.modules.ml.schemas import (
     RiskFeatureContribution,
     TransactionCategoryResponse,
 )
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 
 def _decimal_to_float(value: Decimal | None, default: float = 0.0) -> float:
@@ -76,7 +84,7 @@ class MlService:
 
         # Liabilities
         total_liabilities = _decimal_to_float(twin.recorded_total_liabilities)
-        active_liabs = [l for l in twin.liabilities if l.status == "active"]
+        active_liabs = [liab for liab in twin.liabilities if liab.status == "active"]
         num_active_liabilities = len(active_liabs)
 
         # Net worth
@@ -245,12 +253,6 @@ class MlService:
 # Stage 8 — Forecasting
 # ---------------------------------------------------------------------------
 
-from app.modules.ml import forecaster as fc_module
-from app.modules.ml.forecaster import MonthlyRecord
-from app.modules.ml.schemas import ForecastResultSchema, ForecastPointSchema, FullForecastResponse
-from app.modules.etl.models import MonthlyAnalytics
-from datetime import UTC, datetime
-
 
 class ForecastingService:
     def __init__(self, session: Session) -> None:
@@ -326,9 +328,6 @@ class ForecastingService:
 # Stage 9 — Clustering
 # ---------------------------------------------------------------------------
 
-from app.modules.ml import clustering as cl_module
-from app.modules.ml.schemas import ClusteringResultResponse, ClusterProfileSchema
-
 
 class ClusteringService:
     def __init__(self, session: Session) -> None:
@@ -361,7 +360,7 @@ class ClusteringService:
         annual_income = income_monthly * 12
         net_worth_to_income = (net_worth / annual_income) if annual_income > 0 else 0.0
 
-        active_liabs = [l for l in twin.liabilities if l.status == "active"]
+        active_liabs = [liab for liab in twin.liabilities if liab.status == "active"]
         num_active_liabilities = len(active_liabs)
 
         pred = cl_module.predict_cluster(

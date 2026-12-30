@@ -281,7 +281,7 @@ def _cleanup(email: str) -> None:
 
 @pytestmark_db
 class TestMlApiEndpoints:
-    EMAIL = "ml_stage7_test@fiscally.test"
+    EMAIL = "ml_stage7_test@example.com"
 
     def setup_method(self):
         _cleanup(self.EMAIL)

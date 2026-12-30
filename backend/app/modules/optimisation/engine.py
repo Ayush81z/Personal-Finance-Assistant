@@ -57,10 +57,7 @@ def _add_months_approx(start: date, months: int) -> date:
     year, month_idx = divmod(total, 12)
     month = month_idx + 1
     # Clamp day to the last day of the target month.
-    if month == 12:
-        next_month_first = date(year + 1, 1, 1)
-    else:
-        next_month_first = date(year, month + 1, 1)
+    next_month_first = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     last_day = (next_month_first - date.resolution).day
     return date(year, month, min(start.day, last_day))
 
@@ -594,8 +591,8 @@ class OptimisationEngine:
 
         # Identify highest-interest liability.
         sorted_liabs = sorted(
-            [l for l in s.active_liabilities if _d(l.get("rate_pct")) > 0],
-            key=lambda l: (-_d(l.get("rate_pct")), str(l.get("name") or "")),
+            [liab for liab in s.active_liabilities if _d(liab.get("rate_pct")) > 0],
+            key=lambda liab: (-_d(liab.get("rate_pct")), str(liab.get("name") or "")),
         )
         if sorted_liabs:
             top = sorted_liabs[0]
@@ -653,9 +650,9 @@ class OptimisationEngine:
 
         # Compare avalanche vs snowball strategies when multiple debts exist.
         if len(s.active_liabilities) >= 2 and sorted_liabs:
-            total_emi = sum((max(Decimal("0"), _d(l.get("emi"))) for l in s.active_liabilities), Decimal("0"))
+            total_emi = sum((max(Decimal("0"), _d(liab.get("emi"))) for liab in s.active_liabilities), Decimal("0"))
             total_outstanding = sum(
-                (max(Decimal("0"), _d(l.get("outstanding"))) for l in s.active_liabilities),
+                (max(Decimal("0"), _d(liab.get("outstanding"))) for liab in s.active_liabilities),
                 Decimal("0"),
             )
             illustrative_extra = total_emi * Decimal("0.10") if total_emi > 0 else Decimal("1000")

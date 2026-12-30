@@ -9,7 +9,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-
 # ---------------------------------------------------------------------------
 # Stage 11 — Recommendations
 # ---------------------------------------------------------------------------
@@ -73,7 +72,7 @@ class ActionPlanCreate(BaseModel):
     recommendation_category: str | None = Field(default=None, min_length=1, max_length=32)
 
     @model_validator(mode="after")
-    def _require_identity(self) -> "ActionPlanCreate":
+    def _require_identity(self) -> ActionPlanCreate:
         if not (self.objective or self.title or self.recommendation_id):
             raise ValueError("Provide an objective, title, or recommendation_id.")
         return self

@@ -70,21 +70,17 @@ def is_model_eligible(
     # accept text input and produce text output can serve grounded chat/report
     # completions; speech/audio-output models are not valid chat candidates.
     input_modalities = model.get("input_modalities")
-    if isinstance(input_modalities, list) and input_modalities:
-        if "text" not in [str(item).lower() for item in input_modalities]:
-            return False
+    if isinstance(input_modalities, list) and input_modalities and "text" not in [str(item).lower() for item in input_modalities]:
+        return False
     output_modalities = model.get("output_modalities")
-    if isinstance(output_modalities, list) and output_modalities:
-        if "text" not in [str(item).lower() for item in output_modalities]:
-            return False
+    if isinstance(output_modalities, list) and output_modalities and "text" not in [str(item).lower() for item in output_modalities]:
+        return False
 
     # Groq exposes context_window on most model entries. Reject small-context
     # entries that cannot hold grounded financial tool results plus a
     # completion budget (for example 4k-context models on free tiers).
     context_window = model.get("context_window")
-    if isinstance(context_window, int) and context_window > 0 and context_window < 8192:
-        return False
-    return True
+    return not (isinstance(context_window, int) and 0 < context_window < 8192)
 
 
 def rank_available_models(
@@ -149,10 +145,7 @@ class GroqModelRegistry:
             return list(self._cached_models)
 
         raw = self._client.list_models()
-        if isinstance(raw, dict):
-            entries = raw.get("data", [])
-        else:
-            entries = raw or []
+        entries = raw.get("data", []) if isinstance(raw, dict) else raw or []
         models = [entry for entry in entries if isinstance(entry, dict)]
         self._cached_models = models
         self._cached_at = now

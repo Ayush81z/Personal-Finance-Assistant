@@ -8,16 +8,13 @@ models so tests run without PostgreSQL.
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import JSON, Column, DateTime, String, Text, Uuid, create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
-
 from app.core.config import Settings
 from app.core.exceptions import AppException, InvalidRequestError, ResourceNotFoundError
 from app.db.base import utc_now
@@ -45,7 +42,8 @@ from app.modules.genai.tools import (
     build_source_figures,
 )
 from app.modules.optimisation.schemas import ActionPlanCreate, ActionPlanResponse
-
+from sqlalchemy import JSON, Column, DateTime, String, Text, Uuid, create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 # ---------------------------------------------------------------------------
 # SQLite-compatible shadow ORM models for GenAI tables
@@ -879,9 +877,11 @@ class TestGenAiServiceConversationsAndChat:
             service.send_message(user_id, conversation.id, "   ")
 
     def test_chat_request_schema_bounds_content(self):
-        with pytest.raises(Exception):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
             ChatMessageRequest(content="")
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ChatMessageRequest(content="x" * 4001)
         assert ChatMessageRequest(content="Hi").content == "Hi"
         assert ActionApprovalRequest(proposal_id="p1", approved=True).approved is True

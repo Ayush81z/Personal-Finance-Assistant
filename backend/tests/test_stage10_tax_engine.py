@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import pytest
 from app.modules.tax.calculator import calculate_tax, compare_regimes
-from app.modules.tax.rules import get_rule_set, SUPPORTED_FINANCIAL_YEARS
-
+from app.modules.tax.rules import SUPPORTED_FINANCIAL_YEARS, get_rule_set
 
 # ---------------------------------------------------------------------------
 # Rule registry

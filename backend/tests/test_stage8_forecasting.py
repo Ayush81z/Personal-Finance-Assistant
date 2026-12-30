@@ -1,15 +1,14 @@
 """Stage 8 — Forecasting unit tests (no DB required)."""
 from __future__ import annotations
 
-import pytest
 from app.modules.ml.forecaster import (
     MIN_HISTORY_MONTHS,
-    MonthlyRecord,
     ForecastResult,
-    forecast_series,
-    forecast_all,
+    MonthlyRecord,
     _build_features,
     _next_month_key,
+    forecast_all,
+    forecast_series,
 )
 
 

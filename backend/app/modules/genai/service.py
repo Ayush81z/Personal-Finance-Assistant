@@ -9,10 +9,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppException, InvalidRequestError, ResourceNotFoundError
 from app.core.logging import get_logger
-from app.core.pagination import PaginationParams
 from app.db.base import utc_now
 from app.modules.genai.groq_client import (
     GroqAPIError,
@@ -46,8 +48,6 @@ from app.modules.genai.tools import (
 from app.modules.intelligence.schemas import FinancialReportResponse
 from app.modules.optimisation.schemas import ActionPlanCreate, ActionTaskCreate
 from app.modules.optimisation.service import ActionPlanService
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 logger = get_logger(__name__)
 
@@ -231,7 +231,7 @@ class GenAiService:
                     code="ai_request_too_large",
                     status_code=413,
                 )
-        if isinstance(exc, (GroqAPIError, GroqConnectionError, GroqClientError)):
+        if isinstance(exc, GroqAPIError | GroqConnectionError | GroqClientError):
             message = str(exc) or "The AI provider is currently unavailable."
             return AppException(message, code="ai_provider_error", status_code=503)
         return AppException(
@@ -950,7 +950,7 @@ class GenAiService:
                 )
                 for key, item in value.items()
             }
-        if isinstance(value, (list, tuple)):
+        if isinstance(value, list | tuple):
             items = [
                 cls._limit_report_value(
                     item,

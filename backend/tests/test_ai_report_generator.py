@@ -11,16 +11,15 @@ from datetime import UTC, date, datetime
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
-from sqlalchemy import JSON, Column, Date, DateTime, String, Uuid, create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
-
 from app.core.config import Settings
 from app.core.exceptions import AppException, InvalidRequestError
 from app.modules.genai import service as genai_service
 from app.modules.genai.groq_client import GroqAPIError, GroqTimeoutError
 from app.modules.genai.schemas import ReportGenerateRequest
 from app.modules.genai.service import GenAiService
+from pydantic import ValidationError
+from sqlalchemy import JSON, Column, Date, DateTime, String, Uuid, create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
 class _ReportBase(DeclarativeBase):
@@ -63,6 +62,7 @@ def _settings(**overrides) -> Settings:
         "GROQ_API_KEY": "test-groq-key",
         "GROQ_MODEL_PREFERENCES": ["model-a", "model-b", "model-c"],
         "GROQ_MODEL_CACHE_TTL_SECONDS": 0,
+        "GROQ_MAX_TOKENS": 1024,
     }
     values.update(overrides)
     return Settings(**values)
@@ -407,7 +407,7 @@ def test_report_prompt_compacts_large_tool_results_within_token_budget(db_sessio
     assert "n" * 400 not in prompt
     assert "1234.5" in prompt
     assert "90000.0" in prompt
-    assert client.chat_calls[0]["max_tokens"] == 1700
+    assert client.chat_calls[0]["max_tokens"] == 2048
     assert result.generated_content["source_figures"][0]["data"] == {}
 
 

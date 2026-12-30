@@ -9,13 +9,17 @@ must explicitly approve through a separate endpoint.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
-from typing import Any, Callable
+from typing import Any
 from uuid import UUID, uuid4
 
-from app.core.pagination import PaginationParams, round_money
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from app.core.exceptions import AppException
+from app.core.pagination import PaginationParams, round_money
 from app.modules.finance.models import Transaction, TransactionCategory
 from app.modules.finance.repository import FinanceRepository
 from app.modules.finance.schemas import TransactionSummaryResponse
@@ -30,8 +34,6 @@ from app.modules.optimisation.service import (
 )
 from app.modules.tax.rules import SUPPORTED_FINANCIAL_YEARS
 from app.modules.users.models import UserPreference
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 DEFAULT_FINANCIAL_YEAR = "FY2026-27"
 FREQUENCY_ANNUAL_MULTIPLIER = {
@@ -50,13 +52,13 @@ class DisallowedToolError(Exception):
 
 def _json_safe(value: Any) -> Any:
     """Convert Decimal/date/UUID/Pydantic values into JSON-serialisable primitives."""
-    if value is None or isinstance(value, (str, int, bool)):
+    if value is None or isinstance(value, str | int | bool):
         return value
     if isinstance(value, float):
         return value
     if isinstance(value, Decimal):
         return float(round_money(value))
-    if isinstance(value, (date,)):
+    if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, UUID):
         return str(value)
@@ -64,7 +66,7 @@ def _json_safe(value: Any) -> Any:
         return _json_safe(value.model_dump())
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set)):
+    if isinstance(value, list | tuple | set):
         return [_json_safe(v) for v in value]
     return str(value)
 
@@ -854,9 +856,14 @@ def build_source_figures(
         data = call.get("result") if isinstance(call.get("result"), dict) else {}
         tool_figures: list[dict[str, Any]] = []
 
-        def add(label: str, value: Any, unit: str | None = None) -> None:
+        def add(
+            label: str,
+            value: Any,
+            unit: str | None = None,
+            _figs: list[dict[str, Any]] = tool_figures,
+        ) -> None:
             if value is not None:
-                tool_figures.append({"label": label, "value": value, "unit": unit})
+                _figs.append({"label": label, "value": value, "unit": unit})
 
         if name == "get_financial_overview":
             add("Net worth", data.get("net_worth"), "INR")

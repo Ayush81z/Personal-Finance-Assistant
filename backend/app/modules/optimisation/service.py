@@ -7,6 +7,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from app.core.exceptions import InvalidRequestError, ResourceNotFoundError
 from app.core.pagination import PaginatedResponse, PaginationParams, round_money
 from app.modules.etl.models import MonthlyAnalytics
@@ -44,8 +47,6 @@ from app.modules.optimisation.schemas import (
 from app.modules.tax.calculator import calculate_tax, compare_regimes
 from app.modules.tax.rules import SUPPORTED_FINANCIAL_YEARS, get_rule_set
 from app.modules.users.models import UserPreference
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
 
 TWO_DP = Decimal("0.01")
 MONTH_DAYS = Decimal("30")
@@ -81,11 +82,11 @@ def _json_safe(value: Any) -> Any:
     """Convert Decimal/date values into JSONB-serialisable primitives."""
     if isinstance(value, Decimal):
         return float(_q2(value))
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime | date):
         return value.isoformat()
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set)):
+    if isinstance(value, list | tuple | set):
         return [_json_safe(v) for v in value]
     return value
 
@@ -94,10 +95,7 @@ def _add_months(start: date, months: int) -> date:
     total = start.year * 12 + (start.month - 1) + max(1, months)
     year, month_idx = divmod(total, 12)
     month = month_idx + 1
-    if month == 12:
-        next_month_first = date(year + 1, 1, 1)
-    else:
-        next_month_first = date(year, month + 1, 1)
+    next_month_first = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     last_day = (next_month_first - date.resolution).day
     return date(year, month, min(start.day, last_day))
 
@@ -1490,10 +1488,9 @@ class ActionPlanService:
                 if len(present_monthly) == 1:
                     expected[present_monthly[0]] = float(plan.monthly_contribution)
                     changed_expected = True
-            if "target_amount" in field_changes and "target_amount" in expected:
-                if plan.target_amount is not None:
-                    expected["target_amount"] = float(plan.target_amount)
-                    changed_expected = True
+            if "target_amount" in field_changes and "target_amount" in expected and plan.target_amount is not None:
+                expected["target_amount"] = float(plan.target_amount)
+                changed_expected = True
             if changed_expected:
                 plan.expected_outcome = expected
 
@@ -1843,12 +1840,11 @@ class OutcomeVerificationService:
             baseline = _estimate_baseline_before(self._session, user_id, period_start)
 
         expected = dict(plan.expected_outcome or {})
-        if not any(key in expected for key in EXPECTED_MONTHLY_KEYS):
-            if plan.monthly_contribution is not None and plan.monthly_contribution > 0:
-                if plan.recommendation_category == "debt":
-                    expected["monthly_debt_principal"] = float(plan.monthly_contribution)
-                else:
-                    expected["monthly_savings"] = float(plan.monthly_contribution)
+        if not any(key in expected for key in EXPECTED_MONTHLY_KEYS) and plan.monthly_contribution is not None and plan.monthly_contribution > 0:
+            if plan.recommendation_category == "debt":
+                expected["monthly_debt_principal"] = float(plan.monthly_contribution)
+            else:
+                expected["monthly_savings"] = float(plan.monthly_contribution)
 
         actual_metrics = {
             "monthly_income": monthly_income,

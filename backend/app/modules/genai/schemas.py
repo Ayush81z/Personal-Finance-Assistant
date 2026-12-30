@@ -6,8 +6,9 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from app.modules.optimisation.schemas import ActionPlanResponse
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.optimisation.schemas import ActionPlanResponse
 
 ReportSectionKey = Literal[
     "overview",

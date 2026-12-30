@@ -32,17 +32,13 @@ after a cold start does not incur training overhead.
 from __future__ import annotations
 
 import logging
-import os
-from dataclasses import dataclass, field
-from decimal import Decimal
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
-import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
@@ -663,7 +659,7 @@ def predict_risk(
     pred_idx = int(np.argmax(proba))
     risk_label = RISK_LABELS[pred_idx]
     confidence = round(float(proba[pred_idx]), 4)
-    probabilities = {label: round(float(p), 4) for label, p in zip(RISK_LABELS, proba)}
+    probabilities = {label: round(float(p), 4) for label, p in zip(RISK_LABELS, proba, strict=False)}
 
     # Feature importance from the underlying RF estimator
     rf: RandomForestClassifier = pipe.named_steps["clf"]
@@ -673,7 +669,7 @@ def predict_risk(
         emergency_fund_months, total_liabilities, net_worth, num_active_liabilities,
     ]
     contributions = []
-    for feat_name, feat_val, imp in zip(RISK_FEATURE_NAMES, input_vals, importances):
+    for feat_name, feat_val, imp in zip(RISK_FEATURE_NAMES, input_vals, importances, strict=False):
         contributions.append({
             "feature": feat_name,
             "value": round(feat_val, 2),
@@ -687,7 +683,7 @@ def predict_risk(
         confidence=confidence,
         probabilities=probabilities,
         feature_contributions=contributions,
-        input_features={n: round(v, 2) for n, v in zip(RISK_FEATURE_NAMES, input_vals)},
+        input_features={n: round(v, 2) for n, v in zip(RISK_FEATURE_NAMES, input_vals, strict=False)},
     )
 
 

@@ -3,18 +3,18 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
-from uuid import uuid4
 
 import pytest
 
 try:
+    from app.modules.optimisation.schemas import (
+        ActionPlanCreate,
+        ActionPlanUpdate,
+        ActionTaskCreate,
+        ActionTaskUpdate,
+    )
     from sqlalchemy import create_engine, event
     from sqlalchemy.orm import sessionmaker
-    from app.db.base import Base
-    from app.modules.intelligence.models import ActionPlan, ActionTask
-    from app.modules.optimisation.service import ActionPlanService
-    from app.modules.optimisation.schemas import ActionPlanCreate, ActionPlanUpdate, ActionTaskCreate, ActionTaskUpdate
-    from app.core.pagination import PaginationParams
 
     # Build in-memory SQLite engine with foreign key support
     engine = create_engine(
@@ -27,9 +27,10 @@ try:
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
     # Create only needed tables — using a simplified schema for SQLite
-    from sqlalchemy import Column, String, Text, DateTime, Date, Numeric, ForeignKey
-    from sqlalchemy.orm import DeclarativeBase
     import uuid as _uuid
+
+    from sqlalchemy import Column, Date, DateTime, ForeignKey, Numeric, String, Text
+    from sqlalchemy.orm import DeclarativeBase
 
     class _Base(DeclarativeBase):
         pass
@@ -147,7 +148,6 @@ class TestActionPlanServiceSQLite:
         return uid
 
     def test_create_and_retrieve_plan(self):
-        from sqlalchemy.orm import Session as OrmSession
         import json
         with Session() as session:
             uid = self._make_user_id(session)

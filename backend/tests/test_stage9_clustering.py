@@ -1,12 +1,10 @@
 """Stage 9 — Clustering unit tests (no DB required)."""
 from __future__ import annotations
 
-import pytest
 from app.modules.ml.clustering import (
-    CLUSTER_PROFILES,
     N_CLUSTERS,
-    predict_cluster,
     _build_cluster_training_data,
+    predict_cluster,
 )
 
 

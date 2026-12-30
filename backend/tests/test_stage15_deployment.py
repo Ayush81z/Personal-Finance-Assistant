@@ -10,9 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
-
 from app.core.config import Settings
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 

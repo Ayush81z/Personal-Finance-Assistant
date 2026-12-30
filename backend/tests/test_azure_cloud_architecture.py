@@ -188,6 +188,7 @@ class _Widget(_TestBase):
 
 def _dual_manager():
     settings = Settings(
+        APP_ENV="testing",
         AZURE_DATABASE_URL="postgresql://azure:pass@azure.example.com:5432/fiscally",
         SUPABASE_DATABASE_URL="postgresql://supabase:pass@db.supabase.co:5432/postgres",
         DB_PRIMARY_FAILURE_COOLDOWN_SECONDS=0,

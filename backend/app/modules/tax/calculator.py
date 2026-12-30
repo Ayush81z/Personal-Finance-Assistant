@@ -8,7 +8,6 @@ Every result is labelled as an estimate.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from app.modules.tax.rules import TaxRuleSet, get_rule_set
 

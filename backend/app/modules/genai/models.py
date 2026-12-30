@@ -2,11 +2,12 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 
 
 class AiConversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):

@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from decimal import Decimal
-import pytest
-from app.modules.optimisation.engine import FinancialSnapshot, OptimisationEngine, run_optimisation
+
+from app.modules.optimisation.engine import FinancialSnapshot, run_optimisation
 
 
 def _snapshot(**kwargs) -> FinancialSnapshot:

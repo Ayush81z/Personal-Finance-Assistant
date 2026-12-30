@@ -8,15 +8,13 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppException
 from app.infrastructure.storage import LocalStorageProvider, StoragePathError
@@ -46,6 +44,7 @@ from app.modules.optimisation.engine import (
 )
 from app.modules.optimisation.service import evaluate_action_outcome
 from app.modules.tax.calculator import calculate_tax, compare_regimes
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -181,7 +180,7 @@ def test_ai_status_without_key_is_disabled_and_never_returns_secret():
 
 
 def test_ai_tool_allowlist_is_read_only_plus_non_mutating_proposal():
-    assert APPROVED_TOOL_NAMES == frozenset(SOURCE_TOOL_TITLES)
+    assert frozenset(SOURCE_TOOL_TITLES) == APPROVED_TOOL_NAMES
     forbidden_substrings = (
         "create",
         "update",
@@ -287,7 +286,8 @@ def _fake_intelligence_service(accounts, assets, liabilities, reserved_total=0):
 
     service._session = _Session()
     service._finance_svc = SimpleNamespace(
-        _to_account_response=lambda _uid, account: account_responses[account]
+        _to_account_response=lambda _uid, account: account_responses[account],
+        _to_account_responses_batch=lambda _uid, accts: [account_responses[a] for a in accts],
     )
     service._twin_repo = SimpleNamespace(
         list_assets=lambda _uid, offset=0, limit=500: ([a for a in assets], len(assets)),
@@ -298,7 +298,9 @@ def _fake_intelligence_service(accounts, assets, liabilities, reserved_total=0):
     )
     service._twin_svc = SimpleNamespace(
         _to_asset_response=lambda _uid, asset: asset_responses[asset],
+        _to_asset_responses_batch=lambda _uid, asts: [asset_responses[a] for a in asts],
         _to_liability_response=lambda _uid, liability: liability_responses[liability],
+        _to_liability_responses_batch=lambda _uid, liabs: [liability_responses[li] for li in liabs],
     )
     return service
 

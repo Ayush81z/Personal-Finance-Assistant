@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.db import models as _models  # noqa: F401
-from app.db.session import get_database_manager
 from app.modules.auth.security import hash_password
 from app.modules.documents.models import DataSource, Document, DocumentIncomeSourceLink, ImportBatch
 from app.modules.etl.models import MonthlyAnalytics
